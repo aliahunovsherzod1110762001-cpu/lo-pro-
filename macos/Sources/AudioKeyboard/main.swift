@@ -244,7 +244,7 @@ final class AppCtl: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func showSettings(_ tab: Int) {
         model.tab = tab; model.tick += 1
         if settingsWin == nil {
-            let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 600, height: 560), styleMask: [.titled, .closable, .miniaturizable], backing: .buffered, defer: false)
+            let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 640, height: 560), styleMask: [.titled, .closable, .miniaturizable], backing: .buffered, defer: false)
             w.title = "\(SHORTNAME) — настройки"; w.isReleasedWhenClosed = false
             w.contentView = NSHostingView(rootView: SettingsView(model: model)); w.center(); settingsWin = w
         }
