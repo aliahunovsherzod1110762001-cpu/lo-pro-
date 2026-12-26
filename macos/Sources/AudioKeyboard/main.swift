@@ -35,6 +35,7 @@ final class AppCtl: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if args.contains("--type") { AppCtl.typeInTest = true }
         let snap = arg("--snapshot")
         if snap != nil { AppCtl.testMode = true }
+        if let p = arg("--receiver") { receiver(URL(fileURLWithPath: p)); return }
 
         if !AppCtl.testMode {
             let others = NSRunningApplication.runningApplications(withBundleIdentifier: Bundle.main.bundleIdentifier ?? "").filter { $0 != NSRunningApplication.current }
@@ -272,6 +273,23 @@ final class AppCtl: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     // MARK: проверка на сервере сборки
+    private var recvWin: NSWindow?
+    /// Окно-приёмник для проверки печати: другой процесс печатает сюда, текст сохраняется в файл.
+    private func receiver(_ out: URL) {
+        NSApp.setActivationPolicy(.regular)
+        let w = NSWindow(contentRect: NSRect(x: 200, y: 300, width: 520, height: 220), styleMask: [.titled], backing: .buffered, defer: false)
+        w.title = "Проверка печати"
+        let sv = NSScrollView(frame: w.contentView!.bounds); sv.autoresizingMask = [.width, .height]
+        let tv = NSTextView(frame: sv.bounds); tv.isRichText = false; tv.font = .systemFont(ofSize: 15)
+        tv.isAutomaticQuoteSubstitutionEnabled = false; tv.isAutomaticDashSubstitutionEnabled = false; tv.isAutomaticTextReplacementEnabled = false
+        sv.documentView = tv; w.contentView?.addSubview(sv); recvWin = w
+        w.makeKeyAndOrderFront(nil); w.makeFirstResponder(tv); NSApp.activate(ignoringOtherApps: true)
+        Timer.scheduledTimer(withTimeInterval: 0.3, repeats: true) { _ in
+            if !NSApp.isActive { NSApp.activate(ignoringOtherApps: true); w.makeKeyAndOrderFront(nil); w.makeFirstResponder(tv) }
+            try? tv.string.write(to: out, atomically: true, encoding: .utf8)
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 60) { exit(0) }
+    }
     private func watchTest() {
         var seen = false
         Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { t in
