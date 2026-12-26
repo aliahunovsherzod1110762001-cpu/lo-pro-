@@ -3,7 +3,7 @@ import AppKit
 import Core
 import Foundation
 
-enum State { case idle, load, listen, error }
+enum RecState { case idle, load, listen, error }
 
 /// Мост к разбору текста на C (общий с Windows-версией).
 enum TX {
@@ -71,7 +71,7 @@ final class Recognizer {
     private var errShown = false
     var wavTest: URL?
 
-    var onState: (State) -> Void = { _ in }
+    var onState: (RecState) -> Void = { _ in }
     var onPartial: (String) -> Void = { _ in }
     var onFinal: (String, Bool) -> Void = { _, _ in }
     var onError: (String) -> Void = { _ in }
@@ -80,7 +80,7 @@ final class Recognizer {
     lazy var sherpaOK: Bool = so_load(Paths.frameworks.appendingPathComponent("libsherpa-onnx-c-api.dylib").path) != 0
 
     private func main(_ f: @escaping () -> Void) { DispatchQueue.main.async(execute: f) }
-    private func post(_ st: State) { main { self.onState(st) } }
+    private func post(_ st: RecState) { main { self.onState(st) } }
     private func err(_ s: String) { main { self.onError(s) } }
 
     func start(_ snap: Snap) {
