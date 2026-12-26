@@ -36,6 +36,15 @@ final class AppCtl: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let snap = arg("--snapshot")
         if snap != nil { AppCtl.testMode = true }
         if let p = arg("--receiver") { receiver(URL(fileURLWithPath: p)); return }
+        if let t = arg("--typetest") {   // проверка: напечатать строку в активное окно другой программы
+            AppCtl.testMode = true
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+                var codes = TX.w(t.replacingOccurrences(of: "\\n", with: "\n")).dropLast().map { Int32($0) }
+                codes.append(Int32(K_ENTER))
+                Typer.type(codes) { logLine("typed \(codes.count)"); DispatchQueue.main.asyncAfter(deadline: .now() + 1) { exit(0) } }
+            }
+            return
+        }
 
         if !AppCtl.testMode {
             let others = NSRunningApplication.runningApplications(withBundleIdentifier: Bundle.main.bundleIdentifier ?? "").filter { $0 != NSRunningApplication.current }
@@ -295,7 +304,7 @@ final class AppCtl: NSObject, NSApplicationDelegate, NSMenuDelegate {
         Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { t in
             let r = Recognizer.s
             if r.running || r.want { seen = true }
-            if seen && !r.running && !r.want && !r.busy { t.invalidate(); logLine("done"); DispatchQueue.main.asyncAfter(deadline: .now() + (AppCtl.typeInTest ? 3 : 0.3)) { exit(0) } }
+            if seen && !r.running && !r.want && !r.busy && Typer.pending == 0 { t.invalidate(); logLine("done"); DispatchQueue.main.asyncAfter(deadline: .now() + (AppCtl.typeInTest ? 1.5 : 0.3)) { exit(0) } }
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 600) { logLine("timeout"); exit(2) }
     }
