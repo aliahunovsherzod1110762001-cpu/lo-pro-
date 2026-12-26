@@ -3,7 +3,6 @@ on:
   push:
     branches: [main]
     paths: ['RELEASE.md', 'macos/**', 'windows/src/text.*', '.github/workflows/macos.yml']
-    tags: ['v*']
   workflow_dispatch:
 permissions:
   contents: write
@@ -36,12 +35,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           VER=$(/usr/libexec/PlistBuddy -c "Print CFBundleShortVersionString" macos/Resources/Info.plist)
-          gh release view "v$VER" >/dev/null 2>&1 || gh release create "v$VER" --draft --title "Lo Pro Аудиоклавиатура $VER" --notes-file RELEASE.md
-          gh release upload "v$VER" macos/build/*.dmg --clobber
-      - name: Релиз
-        if: startsWith(github.ref, 'refs/tags/v')
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --title "Lo Pro Аудиоклавиатура ${GITHUB_REF_NAME#v}" --notes-file RELEASE.md
-          gh release upload "$GITHUB_REF_NAME" macos/build/*.dmg --clobber
+          D=$(gh api "repos/${{ github.repository }}/releases" --jq ".[] | select(.tag_name==\"v$VER\") | .draft")
+          if [ -z "$D" ]; then gh release create "v$VER" --draft --title "Lo Pro Аудиоклавиатура $VER" --notes-file RELEASE.md; D=true; fi
+          if [ "$D" = "true" ]; then gh release upload "v$VER" macos/build/*.dmg --clobber; else echo "релиз v$VER уже опубликован — не трогаю"; fi
