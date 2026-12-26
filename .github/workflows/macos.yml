@@ -23,6 +23,13 @@ jobs:
           path: |
             macos/build/*.dmg
             macos/build/test/
+      - name: Снимки окон и журнал проверки — в ветку ci
+        if: always() && !startsWith(github.ref, 'refs/tags/')
+        run: |
+          mkdir -p /tmp/ci && cp -R macos/build/test/. /tmp/ci/ 2>/dev/null || true
+          cd /tmp/ci && git init -q && git checkout -q -b ci && git add -A
+          git -c user.name="ci" -c user.email="ci@users.noreply.github.com" commit -qm "проверка ${GITHUB_SHA::7}"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" ci
       - name: Релиз
         if: startsWith(github.ref, 'refs/tags/v')
         env:
