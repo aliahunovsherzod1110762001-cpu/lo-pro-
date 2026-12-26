@@ -75,16 +75,16 @@ struct GeneralTab: View {
             Text("Нажми на кнопку и затем нужное сочетание. Нужна ⌥, ⌃ или ⌘, кроме F-клавиш. Esc — отмена.").font(.caption).foregroundColor(.secondary)
             Divider()
             Row("Как слушать") {
-                Picker("", selection: $c.hold) { Text("Нажал — говоришь, нажал ещё раз — стоп").tag(false); Text("Держишь — говоришь").tag(true) }.labelsHidden().frame(width: 300)
+                Picker("", selection: $c.hold) { Text("Нажал — говоришь, нажал ещё раз — стоп").tag(false); Text("Держишь — говоришь").tag(true) }.labelsHidden().fixedSize()
             }
             Row("Остановиться, если молчу") {
-                Picker("", selection: $c.autostop) { ForEach(0..<STOP_NAMES.count, id: \.self) { Text(STOP_NAMES[$0]).tag($0) } }.labelsHidden().frame(width: 300)
+                Picker("", selection: $c.autostop) { ForEach(0..<STOP_NAMES.count, id: \.self) { Text(STOP_NAMES[$0]).tag($0) } }.labelsHidden().fixedSize()
             }
             Row("Микрофон") {
                 Picker("", selection: $c.mic) {
                     Text("Как в системе (по умолчанию)").tag("")
                     ForEach(mics, id: \.uid) { Text($0.name).tag($0.uid) }
-                }.labelsHidden().frame(width: 300)
+                }.labelsHidden().fixedSize()
             }
             Divider()
             Toggle("Запускать вместе с macOS", isOn: $login).onChange(of: login) { Login.set($0) }
@@ -133,10 +133,10 @@ struct RecTab: View {
         let info = Online.list[c.engine]
         VStack(alignment: .leading, spacing: 12) {
             Row("Язык") {
-                Picker("", selection: $c.lang) { ForEach(0..<LANGS.count, id: \.self) { Text(LANGS[$0]).tag($0) } }.labelsHidden().frame(width: 300)
+                Picker("", selection: $c.lang) { ForEach(0..<LANGS.count, id: \.self) { Text(LANGS[$0]).tag($0) } }.labelsHidden().fixedSize()
             }
             Row("Как распознавать") {
-                Picker("", selection: $c.engine) { ForEach(0..<Online.list.count, id: \.self) { Text(Online.list[$0].name).tag($0) } }.labelsHidden().frame(width: 300)
+                Picker("", selection: $c.engine) { ForEach(0..<Online.list.count, id: \.self) { Text(Online.list[$0].name).tag($0) } }.labelsHidden().fixedSize()
             }
             if c.engine == 0 { offline } else { onlineFields(info) }
             Spacer()
@@ -154,7 +154,7 @@ struct RecTab: View {
         let ok = modelOK(i)
         return VStack(alignment: .leading, spacing: 10) {
             Row("Качество") {
-                Picker("", selection: sel) { ForEach(list, id: \.self) { Text(MODELS[$0].name).tag(MODELS[$0].tier) } }.labelsHidden().frame(width: 320)
+                Picker("", selection: sel) { ForEach(list, id: \.self) { Text(MODELS[$0].name).tag(MODELS[$0].tier) } }.labelsHidden().fixedSize()
             }
             Text(statusText(i, ok)).fixedSize(horizontal: false, vertical: true).foregroundColor(dl.errorFor == i ? .orange : .primary)
             if dl.active != nil {
@@ -254,7 +254,7 @@ struct AboutTab: View {
                 Text("t.me/loproprogram").foregroundColor(.secondary)
             }
             Row("Выгружать модель из памяти") {
-                Picker("", selection: $c.unload) { ForEach(0..<UNLOAD_NAMES.count, id: \.self) { Text(UNLOAD_NAMES[$0]).tag($0) } }.labelsHidden().frame(width: 260)
+                Picker("", selection: $c.unload) { ForEach(0..<UNLOAD_NAMES.count, id: \.self) { Text(UNLOAD_NAMES[$0]).tag($0) } }.labelsHidden().fixedSize()
             }
             HStack(spacing: 10) {
                 Button("Открыть папку с настройками и словарём") { NSWorkspace.shared.open(Paths.support) }

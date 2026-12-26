@@ -6,6 +6,7 @@ import SwiftUI
 
 final class AppCtl: NSObject, NSApplicationDelegate, NSMenuDelegate {
     static var testMode = false
+    static var typeInTest = false     // проверка: печатать в настоящее окно (TextEdit)
     static let shared = AppCtl()
 
     private var status: NSStatusItem?
@@ -31,6 +32,7 @@ final class AppCtl: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if let l = arg("--lang"), let v = Int(l) { c.lang = v }
         if let q = arg("--q"), let v = Int(q) { c.q[c.lang] = v }
         if let w = arg("--wav") { AppCtl.testMode = true; try? FileManager.default.removeItem(at: Paths.log); Recognizer.s.wavTest = URL(fileURLWithPath: w) }
+        if args.contains("--type") { AppCtl.typeInTest = true }
         let snap = arg("--snapshot")
         if snap != nil { AppCtl.testMode = true }
 
@@ -57,6 +59,11 @@ final class AppCtl: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         if Recognizer.s.wavTest != nil { startListening(); watchTest(); return }
         if let d = snap { snapshots(URL(fileURLWithPath: d)); return }
+        if args.contains("--hotkeytest") {   // проверка: глобальные клавиши срабатывают
+            AppCtl.testMode = true; logLine("hotkeys: \(HotKeys.s.apply() ?? "ok") \(KeyName.label(c.hotCode, c.hotMods)) / \(KeyName.label(c.fixCode, c.fixMods))")
+            HotKeys.s.handler = { id, pressed in logLine("hotkey \(id) \(pressed ? "down" : "up")") }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 15) { exit(0) }; return
+        }
 
         if !c.welcomed {
             c.welcomed = true; Login.set(true)
@@ -169,7 +176,7 @@ final class AppCtl: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let n = Int(tx_process(&rw, &out, 8192, &tst, &opt, &cmd))
         logLine("final(\(rich ? 1 : 0)): \(raw)")
         if Int(cmd) == Int(CMD_STOP) { stopListening(); Tip.s.show("Остановил", 1200); return }
-        if AppCtl.testMode { logLine("type: [\(TX.s(Array(out[0..<n]) + [0]))] cmd=\(cmd)"); return }
+        if AppCtl.testMode { logLine("type: [\(TX.s(Array(out[0..<n]) + [0]))] cmd=\(cmd)"); if !AppCtl.typeInTest { return } }
         if ours { Tip.s.show("Переключись в окно, куда писать, и диктуй там", 3000); return }
         var codes = Array(out[0..<n]).map { Int32($0) }
         if Int(cmd) == Int(CMD_ENTER) { codes = [Int32(K_ENTER)]; Tip.s.show("Отправил (Return)", 1500) }
@@ -270,7 +277,7 @@ final class AppCtl: NSObject, NSApplicationDelegate, NSMenuDelegate {
         Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { t in
             let r = Recognizer.s
             if r.running || r.want { seen = true }
-            if seen && !r.running && !r.want && !r.busy { t.invalidate(); logLine("done"); DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { exit(0) } }
+            if seen && !r.running && !r.want && !r.busy { t.invalidate(); logLine("done"); DispatchQueue.main.asyncAfter(deadline: .now() + (AppCtl.typeInTest ? 3 : 0.3)) { exit(0) } }
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 600) { logLine("timeout"); exit(2) }
     }
