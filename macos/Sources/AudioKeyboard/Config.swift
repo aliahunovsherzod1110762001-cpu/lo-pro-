@@ -34,7 +34,7 @@ enum Paths {
 }
 
 /// Клавиша слева от 1: на американских клавиатурах это `, на европейских и русских (ISO) — §.
-func defaultHotCode() -> Int { KBGetLayoutType(Int16(LMGetKbdType())) == kKeyboardISO ? kVK_ISO_Section : kVK_ANSI_Grave }
+func defaultHotCode() -> Int { Int(KBGetLayoutType(Int16(LMGetKbdType()))) == Int(kKeyboardISO) ? kVK_ISO_Section : kVK_ANSI_Grave }
 
 final class Cfg: ObservableObject {
     static let s = Cfg()
@@ -65,20 +65,21 @@ final class Cfg: ObservableObject {
     @Published var models: [String]
 
     private init() {
-        func i(_ k: String, _ v: Int) -> Int { d.object(forKey: k) == nil ? v : d.integer(forKey: k) }
-        func b(_ k: String, _ v: Bool) -> Bool { d.object(forKey: k) == nil ? v : d.bool(forKey: k) }
-        func s(_ k: String) -> String { d.string(forKey: k) ?? "" }
+        let ud = UserDefaults.standard
+        func i(_ k: String, _ v: Int) -> Int { ud.object(forKey: k) == nil ? v : ud.integer(forKey: k) }
+        func b(_ k: String, _ v: Bool) -> Bool { ud.object(forKey: k) == nil ? v : ud.bool(forKey: k) }
+        func s(_ k: String) -> String { ud.string(forKey: k) ?? "" }
         hotCode = i("hotCode", defaultHotCode()); hotMods = i("hotMods", optionKey)
         fixCode = i("fixCode", kVK_ANSI_Z); fixMods = i("fixMods", controlKey | optionKey)
         hold = b("hold", false); autostop = i("autostop", 1); mic = s("mic")
         showTip = b("showTip", true); beep = b("beep", true)
         lang = i("lang", 0); engine = i("engine", 0)
-        q = (d.array(forKey: "q") as? [Int]) ?? [0, 0, 0, 0]
+        q = (ud.array(forKey: "q") as? [Int]) ?? [0, 0, 0, 0]
         capStart = b("capStart", true); digits = b("digits", true); spaceBefore = b("spaceBefore", false)
         voiceCmds = b("voiceCmds", true); enginePunct = b("enginePunct", true)
         unload = i("unload", 1); welcomed = b("welcomed", false)
         region = s("region"); srvUrl = s("srvUrl")
-        models = (d.array(forKey: "models") as? [String]) ?? Array(repeating: "", count: Online.list.count)
+        models = (ud.array(forKey: "models") as? [String]) ?? Array(repeating: "", count: Online.list.count)
         fixRanges()
         bag = objectWillChange.debounce(for: .milliseconds(250), scheduler: RunLoop.main).sink { [weak self] in self?.save() }
     }
@@ -127,7 +128,7 @@ enum KeyName {
         let st = data.withUnsafeBytes { raw -> OSStatus in
             guard let base = raw.baseAddress else { return -1 }
             return UCKeyTranslate(base.assumingMemoryBound(to: UCKeyboardLayout.self), UInt16(code), UInt16(kUCKeyActionDisplay), 0,
-                                  UInt32(LMGetKbdType()), OptionBits(kUCKeyTranslateNoDeadKeysBit), &dead, 4, &len, &chars)
+                                  UInt32(LMGetKbdType()), OptionBits(kUCKeyTranslateNoDeadKeysMask), &dead, 4, &len, &chars)
         }
         if st != noErr || len == 0 { return "#\(code)" }
         return String(utf16CodeUnits: chars, count: len).uppercased()
