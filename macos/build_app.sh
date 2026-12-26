@@ -25,7 +25,7 @@ d = sys.argv[1]
 for w in glob.glob(os.path.join(d, 'whl', '*.whl')):
     z = zipfile.ZipFile(w)
     for n in z.namelist():
-        if n.endswith('libvosk.dylib'):
+        if n.endswith('libvosk.dylib') or n.endswith('libvosk.dyld'):
             open(os.path.join(d, 'libvosk.dylib'), 'wb').write(z.read(n)); print('libvosk из', os.path.basename(w), n); sys.exit(0)
 sys.exit('libvosk.dylib не найден')
 PY
