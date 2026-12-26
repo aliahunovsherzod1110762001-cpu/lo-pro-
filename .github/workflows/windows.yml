@@ -31,5 +31,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release view "v$VER" >/dev/null 2>&1 || gh release create "v$VER" --draft --title "Lo Pro Аудиоклавиатура $VER" --notes-file RELEASE.md
-          gh release upload "v$VER" "out/LoPro-Audioklaviatura-$VER-windows.zip" --clobber
+          D=$(gh api "repos/${{ github.repository }}/releases" --jq ".[] | select(.tag_name==\"v$VER\") | .draft")
+          if [ -z "$D" ]; then gh release create "v$VER" --draft --title "Lo Pro Аудиоклавиатура $VER" --notes-file RELEASE.md; D=true; fi
+          if [ "$D" = "true" ]; then gh release upload "v$VER" "out/LoPro-Audioklaviatura-$VER-windows.zip" --clobber; else echo "релиз v$VER уже опубликован — не трогаю"; fi
