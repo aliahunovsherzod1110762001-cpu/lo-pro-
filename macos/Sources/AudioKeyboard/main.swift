@@ -36,6 +36,14 @@ final class AppCtl: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let snap = arg("--snapshot")
         if snap != nil { AppCtl.testMode = true }
         if let p = arg("--receiver") { receiver(URL(fileURLWithPath: p)); return }
+        if let m = arg("--download"), let i = Int(m) {   // проверка: скачать и распаковать модель
+            AppCtl.testMode = true; logLine("download \(MODELS[i].dir)")
+            Downloader.s.start(i)
+            Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { t in
+                if Downloader.s.active == nil { t.invalidate(); logLine("download result: ok=\(modelOK(i)) \(Downloader.s.error)"); exit(modelOK(i) ? 0 : 3) }
+            }
+            return
+        }
         if let t = arg("--typetest") {   // проверка: напечатать строку в активное окно другой программы
             AppCtl.testMode = true
             DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
@@ -315,6 +323,8 @@ final class AppCtl: NSObject, NSApplicationDelegate, NSMenuDelegate {
         for t in 0..<4 { steps.append { self.model.tab = t }; steps.append { self.capture(self.settingsWin, dir.appendingPathComponent("settings-\(t).png")) } }
         steps.append { self.model.tab = 1; Cfg.s.q[0] = 3; self.model.tick += 1 }
         steps.append { self.capture(self.settingsWin, dir.appendingPathComponent("settings-1-gigaam.png")) }
+        steps.append { Cfg.s.q[0] = 1; self.model.tick += 1 }
+        steps.append { self.capture(self.settingsWin, dir.appendingPathComponent("settings-1-download.png")) }
         steps.append { Tip.s.show("Привет, это проверка диктовки.", 0) }
         steps.append { self.capture(Tip.s.window, dir.appendingPathComponent("tip.png")) }
         steps.append { self.lastShown = "привет это проверка"; self.lastApp = NSRunningApplication.current; self.openFix() }

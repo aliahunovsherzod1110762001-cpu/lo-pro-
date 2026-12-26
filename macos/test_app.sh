@@ -30,5 +30,7 @@ osascript -e 'tell application "System Events" to key code 50 using option down'
 osascript -e 'tell application "System Events" to key code 6 using {control down, option down}'; sleep 2
 kill $HK 2>/dev/null; echo "== горячие клавиши:"; cat "$T/hotkey.log"
 grep -q "hotkey 1 down" "$T/hotkey.log" || { echo "!! горячая клавиша не сработала"; fail=1; }
+# загрузка моделей из программы: zip (Vosk) и tar.bz2 (Parakeet)
+for m in 2 6; do "$EXE" --download $m > "$T/download-$m.log" 2>&1; echo "== загрузка модели $m (код $?)"; cat "$T/download-$m.log"; done
 "$EXE" --snapshot "$PWD/$T/shots" > "$T/snapshot.log" 2>&1; echo "== снимки (код $?)"; cat "$T/snapshot.log"; ls -la "$T/shots" || true
 exit $fail
