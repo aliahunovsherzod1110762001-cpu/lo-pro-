@@ -76,6 +76,11 @@ final class AppCtl: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if !AppCtl.testMode { Login.refresh() }
 
         if Recognizer.s.wavTest != nil { startListening(); watchTest(); return }
+        if args.contains("--listen") {   // проверка: настоящий микрофон (на сервере — виртуальный BlackHole)
+            AppCtl.testMode = true; try? FileManager.default.removeItem(at: Paths.log)
+            logLine("mic devices: \(Mic.devices().map { $0.name })")
+            startListening(); watchTest(); return
+        }
         if let d = snap { snapshots(URL(fileURLWithPath: d)); return }
         if args.contains("--hotkeytest") {   // проверка: глобальные клавиши срабатывают
             AppCtl.testMode = true; logLine("hotkeys: \(HotKeys.s.apply() ?? "ok") \(KeyName.label(c.hotCode, c.hotMods)) / \(KeyName.label(c.fixCode, c.fixMods))")
