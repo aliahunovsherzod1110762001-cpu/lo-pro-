@@ -1,0 +1,20 @@
+#pragma code_page(65001)
+1 ICON "app.ico"
+2 ICON "lopro.ico"
+3 ICON "tray_rec.ico"
+4 ICON "tray_load.ico"
+1 24 "app.manifest"
+1 VERSIONINFO
+FILEVERSION 1,5,0,0
+PRODUCTVERSION 1,5,0,0
+BEGIN
+ BLOCK "StringFileInfo" BEGIN BLOCK "041904B0" BEGIN
+  VALUE "CompanyName", "Lo Pro"
+  VALUE "FileDescription", "Lo Pro Аудиоклавиатура"
+  VALUE "ProductName", "Lo Pro Аудиоклавиатура"
+  VALUE "FileVersion", "1.5"
+  VALUE "ProductVersion", "1.5"
+  VALUE "OriginalFilename", "Diktovka.exe"
+ END END
+ BLOCK "VarFileInfo" BEGIN VALUE "Translation", 0x419, 1200 END
+END
