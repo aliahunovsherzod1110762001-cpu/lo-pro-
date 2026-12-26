@@ -17,5 +17,18 @@ for m in sherpa-onnx-nemo-ctc-punct-giga-am-v3-russian-2025-12-16 sherpa-onnx-ne
 done
 run giga3-punct-nat 3 nat16.wav
 run giga3-cmd 2 cmd16.wav
+# печать в настоящее окно: TextEdit
+osascript -e 'tell application "TextEdit" to activate' -e 'tell application "TextEdit" to make new document' >/dev/null; sleep 2
+"$EXE" --wav "$PWD/tests/cmd16.wav" --q 2 --type > "$T/type.log" 2>&1; sleep 1
+osascript -e 'tell application "TextEdit" to get text of document 1' > "$T/textedit.txt" 2>&1
+echo "== печать в TextEdit:"; cat "$T/textedit.txt"
+grep -q "Привет, это проверка" "$T/textedit.txt" || { echo "!! печать не дошла"; fail=1; }
+osascript -e 'tell application "TextEdit" to quit saving no' >/dev/null 2>&1 || true
+# горячие клавиши
+"$EXE" --hotkeytest > "$T/hotkey.log" 2>&1 & HK=$!; sleep 4
+osascript -e 'tell application "System Events" to key code 50 using option down'; sleep 1
+osascript -e 'tell application "System Events" to key code 6 using {control down, option down}'; sleep 2
+kill $HK 2>/dev/null; echo "== горячие клавиши:"; cat "$T/hotkey.log"
+grep -q "hotkey 1 down" "$T/hotkey.log" || { echo "!! горячая клавиша не сработала"; fail=1; }
 "$EXE" --snapshot "$PWD/$T/shots" > "$T/snapshot.log" 2>&1; echo "== снимки (код $?)"; cat "$T/snapshot.log"; ls -la "$T/shots" || true
 exit $fail
