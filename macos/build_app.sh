@@ -16,9 +16,19 @@ BIN=$(swift build -c release --arch arm64 --arch x86_64 --show-bin-path)/AudioKe
 
 # библиотеки распознавания
 if [ ! -f "$DEPS/libvosk.dylib" ]; then
-  python3 -m pip download vosk==0.3.45 --no-deps --only-binary=:all: --platform macosx_10_6_universal2 -d "$DEPS/whl" -q || \
-  python3 -m pip download vosk --no-deps --only-binary=:all: --platform macosx_10_6_universal2 -d "$DEPS/whl" -q
-  (cd "$DEPS" && unzip -oq whl/vosk-*.whl 'vosk/libvosk.dylib' && mv vosk/libvosk.dylib . && rmdir vosk)
+  rm -rf "$DEPS/whl"
+  python3 -m pip download vosk --no-deps --only-binary=:all: --platform macosx_10_6_universal2 --platform macosx_11_0_arm64 --platform macosx_10_6_x86_64 -d "$DEPS/whl"
+  ls -la "$DEPS/whl"
+  python3 - "$DEPS" <<'PY'
+import sys, zipfile, glob, os
+d = sys.argv[1]
+for w in glob.glob(os.path.join(d, 'whl', '*.whl')):
+    z = zipfile.ZipFile(w)
+    for n in z.namelist():
+        if n.endswith('libvosk.dylib'):
+            open(os.path.join(d, 'libvosk.dylib'), 'wb').write(z.read(n)); print('libvosk из', os.path.basename(w), n); sys.exit(0)
+sys.exit('libvosk.dylib не найден')
+PY
 fi
 SO=sherpa-onnx-v2.0.4-osx-universal2-shared-no-tts
 if [ ! -d "$DEPS/$SO" ]; then
