@@ -1,0 +1,8 @@
+build/
+Diktovka-Setup.exe
+*.o
+*.res
+macos/.build/
+macos/build/
+macos/Sources/Core/text.c
+macos/Sources/Core/include/text.h
