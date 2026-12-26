@@ -9,7 +9,7 @@ final class AppCtl: NSObject, NSApplicationDelegate, NSMenuDelegate {
     static let shared = AppCtl()
 
     private var status: NSStatusItem?
-    private(set) var state: State = .idle
+    private(set) var state: RecState = .idle
     private var tst = TxState(needSpace: 0, capNext: 1)
     private var lastTargetPid: pid_t = 0
     private var lastTypeTime = Date.distantPast
@@ -76,7 +76,7 @@ final class AppCtl: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let m = NSMenu(); m.delegate = self; s.menu = m
         status = s; setIcon(.idle)
     }
-    private func setIcon(_ st: State) {
+    private func setIcon(_ st: RecState) {
         let name: String; var col: NSColor?
         switch st {
         case .listen: name = "mic.fill"; col = .systemRed
@@ -112,7 +112,7 @@ final class AppCtl: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func menuQuit() { Recognizer.s.stop(); NSApp.terminate(nil) }
 
     // MARK: состояние
-    private func setState(_ st: State) {
+    private func setState(_ st: RecState) {
         state = st; setIcon(st)
         let c = Cfg.s
         switch st {
