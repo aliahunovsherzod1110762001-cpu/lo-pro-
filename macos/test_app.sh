@@ -20,9 +20,10 @@ run giga3-cmd 2 cmd16.wav
 # печать в другую программу: окно-приёмник в отдельном процессе
 "$EXE" --receiver "$PWD/$T/typed.txt" > "$T/receiver.log" 2>&1 & RCV=$!; sleep 4
 "$EXE" --wav "$PWD/tests/cmd16.wav" --q 2 --type > "$T/type.log" 2>&1
-"$EXE" --wav "$PWD/tests/nat16.wav" --q 3 --type >> "$T/type.log" 2>&1; sleep 2
+"$EXE" --wav "$PWD/tests/nat16.wav" --q 3 --type >> "$T/type.log" 2>&1
+"$EXE" --typetest " Ёлка, йод, щука — «кавычки» 50% №5 🙂 конец" >> "$T/type.log" 2>&1; sleep 2
 kill $RCV 2>/dev/null; echo "== напечатано в другом окне:"; cat "$T/typed.txt"; echo
-grep -q "Привет, это проверка диктовки" "$T/typed.txt" || { echo "!! печать не дошла"; cat "$T/type.log"; fail=1; }
+grep -q "Привет, это проверка диктовки" "$T/typed.txt" && grep -q "Не опаздывай" "$T/typed.txt" && grep -q "🙂 конец" "$T/typed.txt" || { echo "!! печать не дошла"; cat "$T/type.log"; fail=1; }
 # горячие клавиши
 "$EXE" --hotkeytest > "$T/hotkey.log" 2>&1 & HK=$!; sleep 4
 osascript -e 'tell application "System Events" to key code 50 using option down'; sleep 1

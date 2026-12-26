@@ -6,6 +6,9 @@ import Core
 enum Typer {
     private static let q = DispatchQueue(label: "typer", qos: .userInitiated)
     static var trusted: Bool { AXIsProcessTrusted() }
+    private static let lk = NSLock()
+    private static var _pending = 0
+    static var pending: Int { lk.lock(); defer { lk.unlock() }; return _pending }
     static func askTrust() {
         let opt = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
         _ = AXIsProcessTrustedWithOptions(opt)
@@ -22,6 +25,7 @@ enum Typer {
     }
     /// Печатает коды из tx_process: обычные символы и служебные K_ENTER / K_DELWORD / K_BACK.
     static func type(_ codes: [Int32], done: (() -> Void)? = nil) {
+        lk.lock(); _pending += 1; lk.unlock()
         q.async {
             let t0 = Date()
             while modsDown && Date().timeIntervalSince(t0) < 15 { usleep(20_000) }   // ждём, пока отпустишь ⌥/⌃/⌘: иначе буквы станут командами
@@ -39,6 +43,8 @@ enum Typer {
                 }
             }
             flush()
+            usleep(30_000)
+            lk.lock(); _pending -= 1; lk.unlock()
             if let d = done { DispatchQueue.main.async(execute: d) }
         }
     }
