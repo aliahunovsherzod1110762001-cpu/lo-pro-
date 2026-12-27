@@ -17,7 +17,7 @@ $CC -c -O2 -o build/miniz.o third_party/miniz/miniz.c
 x86_64-w64-mingw32-windres -c 65001 -I src src/app.rc -O coff -o build/app.res
 $CC -O2 -municode -mwindows -DBZ_NO_STDIO -Isrc -Ithird_party -Ithird_party/sherpa -o build/app/Diktovka.exe \
   src/main.c src/text.c src/online.c src/giga.c src/untar.c build/bz2/*.o build/miniz.o build/app.res \
-  -lwinmm -lwininet -lcomctl32 -lgdi32 -luser32 -lshell32 -ladvapi32 -lcrypt32 -lole32 -lcomdlg32 -static -s
+  -lwinmm -lwininet -lcomctl32 -lgdi32 -luser32 -lshell32 -ladvapi32 -lcrypt32 -lole32 -lcomdlg32 -lwtsapi32 -static -s
 cp src/readme.txt "build/app/Прочитай меня.txt"
 rm -f build/payload.zip && (cd build/app && zip -qr -9 ../payload.zip .)
 (cd build && cp ../src/app.ico ../src/app.manifest . && sed 's#"payload.zip"#"payload.zip"#' ../src/setup.rc > setup.rc && x86_64-w64-mingw32-windres -c 65001 setup.rc -O coff -o setup.res)

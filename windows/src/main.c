@@ -15,6 +15,7 @@
 #include "giga.h"
 #include "untar.h"
 #include <commdlg.h>
+#include <wtsapi32.h>
 #include "miniz/miniz.h"
 
 #define APPNAME L"Lo Pro Аудиоклавиатура"
@@ -85,9 +86,95 @@ static void keys_save(void) {
         swprintf(k, 16, L"modelName%d", e); ini_sets(k, models[e]); }
     ini_sets(L"region", region); ini_sets(L"server", srvUrl);
 }
+/* ---------- Microsoft Store (MSIX) ----------
+   Из магазина программа стоит в пакете: папка программы только для чтения, а автозапуск включает Windows по задаче
+   LoProAutostart из манифеста пакета (запись в Run из пакета не работает). Обычная установка этим не затрагивается. */
+static int packaged;
+static wchar_t pkgFamily[256];
+static void pkg_detect(void) {
+    LONG (WINAPI *f)(UINT32 *, PWSTR) = (void *)GetProcAddress(GetModuleHandleW(L"kernel32.dll"), "GetCurrentPackageFamilyName");
+    UINT32 n = 256; if (f && f(&n, pkgFamily) == 0) packaged = 1;
+    if (!packaged && GetEnvironmentVariableW(L"DIKT_FAKE_PKG", pkgFamily, 256)) packaged = 1;   /* для проверки без пакета */
+}
+/* Запущена в первые минуты после входа в Windows: значит, это автозапуск, и окно настроек не открываем. */
+static int just_logged_on(void) {
+    WTSINFOW *wi = 0; DWORD n = 0; int r = 0;
+    if (WTSQuerySessionInformationW(WTS_CURRENT_SERVER_HANDLE, WTS_CURRENT_SESSION, WTSSessionInfo, (LPWSTR *)&wi, &n) && wi) {
+        FILETIME now; GetSystemTimeAsFileTime(&now); ULARGE_INTEGER u; u.LowPart = now.dwLowDateTime; u.HighPart = now.dwHighDateTime;
+        r = wi->LogonTime.QuadPart > 0 && u.QuadPart >= (ULONGLONG)wi->LogonTime.QuadPart && u.QuadPart - (ULONGLONG)wi->LogonTime.QuadPart < 3ULL * 60 * 10000000;
+        WTSFreeMemory(wi);
+    }
+    return r;
+}
+/* Задача автозапуска пакета (Windows.ApplicationModel.StartupTask) через WinRT, без лишних библиотек.
+   op: 0 — узнать, 1 — включить, 2 — выключить. Ответ: состояние задачи (0 выкл., 1 выкл. пользователем, 2 вкл.,
+   3 выкл. политикой, 4 вкл. политикой) или -1, если не получилось. */
+#define VT(o, i) (((void **)*(void **)(o))[i])
+static void com_release(void *o) { if (o) ((ULONG (WINAPI *)(void *))VT(o, 2))(o); }
+static int st_op, st_res;
+static int st_wait(void *op) {   /* ждём асинхронную операцию WinRT: IAsyncInfo.Status == Completed */
+    static const GUID IID_AsyncInfo = { 0x00000036, 0, 0, { 0xC0, 0, 0, 0, 0, 0, 0, 0x46 } };
+    void *info = 0; int ok = 0;
+    if (((HRESULT (WINAPI *)(void *, REFIID, void **))VT(op, 0))(op, &IID_AsyncInfo, &info) || !info) return 0;
+    for (int i = 0; i < 250; i++) { int st = 0; if (((HRESULT (WINAPI *)(void *, int *))VT(info, 7))(info, &st)) break;
+        if (st == 1) { ok = 1; break; } if (st != 0) break; Sleep(20); }
+    com_release(info); return ok;
+}
+static DWORD WINAPI st_thread(LPVOID unused) {
+    (void)unused; st_res = -1;
+    HMODULE cb = LoadLibraryW(L"combase.dll"); if (!cb) return 0;
+    HRESULT (WINAPI *roInit)(int) = (void *)GetProcAddress(cb, "RoInitialize");
+    void (WINAPI *roUninit)(void) = (void *)GetProcAddress(cb, "RoUninitialize");
+    HRESULT (WINAPI *factory)(void *, REFIID, void **) = (void *)GetProcAddress(cb, "RoGetActivationFactory");
+    HRESULT (WINAPI *mkStr)(LPCWSTR, UINT32, void **) = (void *)GetProcAddress(cb, "WindowsCreateString");
+    HRESULT (WINAPI *delStr)(void *) = (void *)GetProcAddress(cb, "WindowsDeleteString");
+    if (!roInit || !roUninit || !factory || !mkStr || !delStr) return 0;
+    static const GUID IID_Statics = { 0xee5b60bd, 0xa148, 0x41a7, { 0xb2, 0x6e, 0xe8, 0xb8, 0x8a, 0x1e, 0x62, 0xf8 } };
+    const wchar_t *cn = L"Windows.ApplicationModel.StartupTask", *tid = L"LoProAutostart";
+    HRESULT hi = roInit(1); void *cls = 0, *id = 0, *st = 0, *op = 0, *task = 0; int state = -1;
+    if (mkStr(cn, (UINT32)wcslen(cn), &cls) || mkStr(tid, (UINT32)wcslen(tid), &id)) goto out;
+    if (factory(cls, &IID_Statics, &st) || !st) goto out;
+    if (((HRESULT (WINAPI *)(void *, void *, void **))VT(st, 7))(st, id, &op) || !op || !st_wait(op)) goto out;     /* GetAsync */
+    if (((HRESULT (WINAPI *)(void *, void **))VT(op, 8))(op, &task) || !task) goto out;                              /* GetResults */
+    com_release(op); op = 0;
+    if (st_op == 1) {
+        if (((HRESULT (WINAPI *)(void *, void **))VT(task, 6))(task, &op) || !op || !st_wait(op)) goto out;          /* RequestEnableAsync */
+        if (((HRESULT (WINAPI *)(void *, int *))VT(op, 8))(op, &state)) { state = -1; goto out; }
+    } else {
+        if (st_op == 2) ((HRESULT (WINAPI *)(void *))VT(task, 7))(task);                                               /* Disable */
+        if (((HRESULT (WINAPI *)(void *, int *))VT(task, 8))(task, &state)) { state = -1; goto out; }                 /* State */
+    }
+out:
+    st_res = state; com_release(op); com_release(task); com_release(st);
+    if (id) delStr(id); if (cls) delStr(cls); if (SUCCEEDED(hi)) roUninit();
+    return 0;
+}
+static int startup_task(int op) {
+    st_op = op; st_res = -1; HANDLE t = CreateThread(0, 0, st_thread, 0, 0, 0); if (!t) return -1;
+    DWORD r = WaitForSingleObject(t, 6000); CloseHandle(t); return r == WAIT_OBJECT_0 ? st_res : -1;
+}
+/* Где лежат настройки на самом деле: из пакета новые файлы в AppData Windows кладёт в личную папку пакета. */
+static void data_folder(wchar_t *o) {
+    wcscpy(o, dirData); if (!packaged) return;
+    wchar_t la[MAX_PATH], p[MAX_PATH * 2]; GetEnvironmentVariableW(L"LOCALAPPDATA", la, MAX_PATH);
+    swprintf(p, MAX_PATH * 2, L"%ls\\Packages\\%ls\\LocalCache\\Roaming\\Diktovka", la, pkgFamily);
+    if (wcslen(p) < MAX_PATH && GetFileAttributesW(p) != INVALID_FILE_ATTRIBUTES) wcscpy(o, p);
+}
+
 #define RUNKEY L"Software\\Microsoft\\Windows\\CurrentVersion\\Run"
-static int autostart_get(void) { HKEY k; int r = 0; if (!RegOpenKeyExW(HKEY_CURRENT_USER, RUNKEY, 0, KEY_READ, &k)) { r = !RegQueryValueExW(k, L"Diktovka", 0, 0, 0, 0); RegCloseKey(k); } return r; }
+static int autostart_get_run(void) { HKEY k; int r = 0; if (!RegOpenKeyExW(HKEY_CURRENT_USER, RUNKEY, 0, KEY_READ, &k)) { r = !RegQueryValueExW(k, L"Diktovka", 0, 0, 0, 0); RegCloseKey(k); } return r; }
+static int autostart_get(void) { if (!packaged) return autostart_get_run(); int s = startup_task(0); return s == 2 || s == 4; }
+static void autostart_set_run(int on);
 static void autostart_set(int on) {
+    if (!packaged) { autostart_set_run(on); return; }
+    int s = startup_task(on ? 1 : 2);
+    if (on && s != 2 && s != 4) {
+        MessageBoxW(0, L"Windows не дала включить автозапуск отсюда: скорее всего, он выключен в Параметрах Windows. "
+                       L"Сейчас откроются Параметры → Приложения → Автозагрузка, включите там «" APPNAME L"».", APPNAME, MB_ICONINFORMATION);
+        ShellExecuteW(0, L"open", L"ms-settings:startupapps", 0, 0, SW_SHOWNORMAL);
+    }
+}
+static void autostart_set_run(int on) {
     HKEY k; if (RegOpenKeyExW(HKEY_CURRENT_USER, RUNKEY, 0, KEY_WRITE, &k)) return;
     if (on) { wchar_t p[MAX_PATH + 20], e[MAX_PATH]; GetModuleFileNameW(0, e, MAX_PATH); swprintf(p, MAX_PATH + 20, L"\"%ls\" --tray", e);
         RegSetValueExW(k, L"Diktovka", 0, REG_SZ, (BYTE *)p, (DWORD)(wcslen(p) + 1) * 2); }
@@ -876,7 +963,7 @@ static LRESULT CALLBACK set_proc(HWND w, UINT m, WPARAM wp, LPARAM lp) {
         label(w, 3, 0, L"Выгружать модель из памяти", 24, y + 3, 270, 20, -1); combo(w, 3, 0, 290, y, 220, ID_UNL); y += 38;
         ctl(w, 3, 0, L"BUTTON", L"Открыть папку с настройками и словарём", WS_TABSTOP, 24, y, 320, 32, ID_FOLDER); y += 38;
         ctl(w, 3, 0, L"BUTTON", L"Сбросить настройки", WS_TABSTOP, 24, y, 320, 32, ID_RESET); y += 38;
-        ctl(w, 3, 0, L"BUTTON", L"Удалить Аудиоклавиатуру с компьютера…", WS_TABSTOP, 24, y, 320, 32, ID_UNINST);
+        if (!packaged) ctl(w, 3, 0, L"BUTTON", L"Удалить Аудиоклавиатуру с компьютера…", WS_TABSTOP, 24, y, 320, 32, ID_UNINST);
         ctl(w, -1, 0, L"BUTTON", L"Готово", BS_DEFPUSHBUTTON | WS_TABSTOP, 428, 532, 100, 32, IDOK);
         /* значения */
         hk_to_ctl(GetDlgItem(w, ID_HK), cfg.hotMod, cfg.hotVk); hk_to_ctl(GetDlgItem(w, ID_FIXHK), cfg.fixMod, cfg.fixVk);
@@ -914,7 +1001,7 @@ static LRESULT CALLBACK set_proc(HWND w, UINT m, WPARAM wp, LPARAM lp) {
         }
         if (code == BN_CLICKED) {
             if (id == ID_BTN) { cfg.button = IsDlgButtonChecked(w, id); btn_place(); btn_show(); }
-            if (id == ID_AUTO) autostart_set(IsDlgButtonChecked(w, id));
+            if (id == ID_AUTO) { autostart_set(IsDlgButtonChecked(w, id)); if (packaged) CheckDlgButton(w, id, autostart_get() ? BST_CHECKED : BST_UNCHECKED); }
             if (id == ID_TIPS) cfg.showTip = IsDlgButtonChecked(w, id); if (id == ID_BEEP) { cfg.beep = IsDlgButtonChecked(w, id); beep(1); }
             if (id == ID_CAP) cfg.capStart = IsDlgButtonChecked(w, id); if (id == ID_DIG) cfg.digits = IsDlgButtonChecked(w, id);
             if (id == ID_SPC) cfg.spaceBefore = IsDlgButtonChecked(w, id); if (id == ID_VCMD) cfg.voiceCmds = IsDlgButtonChecked(w, id);
@@ -930,7 +1017,7 @@ static LRESULT CALLBACK set_proc(HWND w, UINT m, WPARAM wp, LPARAM lp) {
                 if (GetOpenFileNameW(&of)) { wcscpy(dlFile, f); dl_start(cur_model()); SetDlgItemTextW(w, ID_DL, L"Отменить"); SetDlgItemTextW(w, ID_MSTAT, L"Распаковываю…"); set_vis(); } }
             if (id == ID_GH) ShellExecuteW(0, L"open", L"https://github.com/aliahunovsherzod1110762001-cpu/lo-pro-", 0, 0, SW_SHOWNORMAL);
             if (id == ID_TG) ShellExecuteW(0, L"open", L"https://t.me/loproprogram", 0, 0, SW_SHOWNORMAL);
-            if (id == ID_FOLDER) ShellExecuteW(0, L"open", dirData, 0, 0, SW_SHOWNORMAL);
+            if (id == ID_FOLDER) { wchar_t f[MAX_PATH]; data_folder(f); ShellExecuteW(0, L"open", f, 0, 0, SW_SHOWNORMAL); }
             if (id == ID_RESET && MessageBoxW(w, L"Вернуть все настройки как было после установки? Словарь и ключи останутся.", APPNAME, MB_YESNO | MB_ICONQUESTION) == IDYES) {
                 int wel = cfg.welcomed; cfg_defaults(); cfg.welcomed = wel; cfg_save(); hotkeys_register(); btn_show(); tray_update(); DestroyWindow(w); show_settings(0); return 0; }
             if (id == ID_UNINST) { uninstall_run(); return 0; }
@@ -1127,9 +1214,10 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE hp, LPWSTR cmdLine, int show) {
     wchar_t ad[MAX_PATH]; GetEnvironmentVariableW(L"APPDATA", ad, MAX_PATH); swprintf(dirData, MAX_PATH, L"%ls\\Diktovka", ad); CreateDirectoryW(dirData, 0);
     GetEnvironmentVariableW(L"LOCALAPPDATA", ad, MAX_PATH); swprintf(dirLocal, MAX_PATH, L"%ls\\Diktovka", ad);
     swprintf(iniPath, MAX_PATH, L"%ls\\settings.ini", dirData); swprintf(dictPath, MAX_PATH, L"%ls\\slovar.txt", dirData);
-    int argc; wchar_t **argv = CommandLineToArgvW(GetCommandLineW(), &argc); int tray = 0;
+    pkg_detect();
+    int argc; wchar_t **argv = CommandLineToArgvW(GetCommandLineW(), &argc); int tray = packaged && just_logged_on();
     for (int i = 1; i < argc; i++) {
-        if (!wcscmp(argv[i], L"--uninstall")) return uninstall();
+        if (!wcscmp(argv[i], L"--uninstall") && !packaged) return uninstall();
         if (!wcscmp(argv[i], L"--tray")) tray = 1;
         if (!wcscmp(argv[i], L"--wav") && i + 1 < argc) { wavTest = argv[++i]; wchar_t lp[MAX_PATH]; swprintf(lp, MAX_PATH, L"%ls\\test.log", dirData); dbg = _wfopen(lp, L"w"); }
     }
@@ -1180,8 +1268,11 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE hp, LPWSTR cmdLine, int show) {
     if (!hk_main_ok) { swprintf(s, 400, L"Сочетание %ls занято другой программой. Выбери другое в настройках.", hk); tip(s, 8000); show_settings(0); }
     else if (!cfg.welcomed) {
         cfg.welcomed = 1; cfg_save();
+        if (packaged && MessageBoxW(0, L"Запускать " APPNAME L" вместе с Windows?\n\nТогда горячая клавиша будет работать сразу после входа в Windows. "
+                                       L"Это можно изменить потом в настройках.", APPNAME, MB_YESNO | MB_ICONQUESTION | MB_SETFOREGROUND) == IDYES) startup_task(1);
         swprintf(s, 400, SHORTNAME L" работает. Встань в любое поле ввода, нажми %ls и говори. Если сочетание неудобно, смени его в настройках. Чтобы распознавала лучше, скачай GigaAM v3: значок микрофона возле часов → «Распознавать лучше».", hk); tip(s, 12000);
     }
+    if (packaged && !tray && hk_main_ok) show_settings(0);   /* из магазина: открыли из меню «Пуск» — показываем окно */
     if (wavTest) SetTimer(hMain, TM_WAV, 1500, 0);
     MSG msg;
     while (GetMessageW(&msg, 0, 0, 0)) {
