@@ -19,6 +19,8 @@ wchar_t tx_upper(wchar_t c){
     return c;
 }
 static int is_wordch(wchar_t c);
+static wchar_t norm_ap(wchar_t c){ return (c==0x2018||c==0x2019||c==0x02BB||c==0x02BC||c==L'`')?L'\'':c; }
+static void norm_key(wchar_t *k){ for(;*k;k++){ *k=norm_ap(*k); if(*k==0x451)*k=0x435; } }   // ключ словаря: «oʻ», «o‘», «o’» и «o'» — одно и то же, ё = е
 static int is_letter(wchar_t c){ return (c>=L'a'&&c<=L'z')||(c>=L'A'&&c<=L'Z')||(c>=0x400&&c<=0x4FF)||(c>=0xC0&&c<=0x24F)||(c>=L'0'&&c<=L'9'); }
 static int is_wordch(wchar_t c){ return is_letter(c)||(c&&wcschr(L"%$\u20AC\u20BD\u2116+\u00B0#@&*=/<>\u00A7",c)); }   // «50%», «№5», «+7»: значки не теряем
 static int has_upper(const wchar_t *s){ for(;*s;s++) if(tx_lower(*s)!=*s) return 1; return 0; }
@@ -47,7 +49,7 @@ void tx_rules_load(const wchar_t *text){
             wchar_t *eq=b; while(eq<en && *eq!=L'=')eq++;
             if(eq<en){ wchar_t *kb=b,*ke=eq,*vb=eq+1,*ve=en; trim(&kb,&ke); trim(&vb,&ve);
                 if(ke>kb){ Rule *r=&R[nR]; r->key=dup(kb,(int)(ke-kb)); lower_str(r->key);
-                    for(wchar_t*q=r->key;*q;q++) if(*q==0x451)*q=0x435; // ё → е
+                    norm_key(r->key);
                     r->val=dup(vb,(int)(ve-vb)); rule_split(r); if(r->nk)nR++; else {free(r->key);free(r->val);} } }
         }
         p=*e?e+1:e;
@@ -62,7 +64,7 @@ static void rules_add(const wchar_t *key,const wchar_t *val){
     while(*p){ wchar_t *e=wcschr(p,L'\n'); if(!e)e=p+wcslen(p);
         wchar_t *b=p,*en=e; trim(&b,&en);
         if(*b!=L'#'){ wchar_t *eq=b; while(eq<en&&*eq!=L'=')eq++;
-            if(eq<en){ wchar_t *kb=b,*ke=eq; trim(&kb,&ke); wchar_t k[300]; int n=(int)(ke-kb); if(n>299)n=299; memcpy(k,kb,n*sizeof(wchar_t)); k[n]=0; lower_str(k);
+            if(eq<en){ wchar_t *kb=b,*ke=eq; trim(&kb,&ke); wchar_t k[300]; int n=(int)(ke-kb); if(n>299)n=299; memcpy(k,kb,n*sizeof(wchar_t)); k[n]=0; lower_str(k); norm_key(k);
                 if(!wcscmp(k,key)){ size_t a=p-t, ll=wcslen(line); wchar_t *nt=malloc((L-(e-p)+ll+2)*sizeof(wchar_t));
                     memcpy(nt,t,a*sizeof(wchar_t)); memcpy(nt+a,line,ll*sizeof(wchar_t)); wcscpy(nt+a+ll,e); free(ruleText); ruleText=nt; tx_rules_load(dup(ruleText,-1)); return; } } }
         p=*e?e+1:e; }
@@ -166,7 +168,6 @@ static int numbers(Tok *t,int n){
 }
 
 static void tok_free(Tok *t){ if(t->orig&&t->orig!=t->s)free(t->orig); free(t->s); t->orig=NULL; }
-static wchar_t norm_ap(wchar_t c){ return (c==0x2018||c==0x2019||c==0x02BB||c==0x02BC||c==L'`')?L'\'':c; }
 #define TBL(a) a, (int)(sizeof a/sizeof*a)
 int tx_process(const wchar_t *raw,wchar_t *out,int cap,TxState *st,const TxOpt *op,int *cmd){
     static Tok t[MAXT]; int n=0; *cmd=CMD_NONE; out[0]=0;
@@ -303,7 +304,7 @@ int tx_learn(const wchar_t *typed,const wchar_t *fixed,wchar_t *info,int cap){
             for(int k=i0;k<i;k++){ for(wchar_t*q=a[k].s;*q;q++) if(*q>=L'0'&&*q<=L'9')bad=1; if(k>i0)wcscat(key,L" "); wcsncat(key,a[k].s,200); }
             for(int k=j0;k<j;k++){ if(k>j0)wcscat(val,L" "); wcsncat(val,b[k].raw,200); }
             if(tx_lower(a[i0].s[0])!=a[i0].s[0]&&tx_lower(b[j0].raw[0])!=b[j0].raw[0]&&tx_lower(a[i0].s[0])==tx_lower(b[j0].raw[0])) val[0]=tx_lower(val[0]);   // заглавная от начала предложения
-            lower_str(key); for(wchar_t*q=key;*q;q++) if(*q==0x451)*q=0x435;
+            lower_str(key); norm_key(key);
             wchar_t lv[300]; wcscpy(lv,val); lower_str(lv);
             if(!bad&&(wcscmp(key,lv)!=0||has_upper(val))){
                 if(wcscmp(key,val)){ rules_add(key,val); learned++;

@@ -262,7 +262,12 @@ static const ModelInfo MODELS[] = {
 static void models_root(wchar_t *out) { if (modelsDir[0]) wcscpy(out, modelsDir); else swprintf(out, MAX_PATH, L"%ls\\models", dirLocal); }
 static int model_files_in(int i, const wchar_t *d) {
     wchar_t f[MAX_PATH]; swprintf(f, MAX_PATH, MODELS[i].kind == MK_CTC ? L"%ls\\model.int8.onnx" : MODELS[i].kind == MK_TDT ? L"%ls\\encoder.int8.onnx" : L"%ls\\am\\final.mdl", d);
-    return GetFileAttributesW(f) != INVALID_FILE_ATTRIBUTES;
+    if (GetFileAttributesW(f) == INVALID_FILE_ATTRIBUTES) return 0;
+    if (MODELS[i].files) {   // модель из отдельных файлов: нужны все (без tokens.txt она не запустится)
+        wchar_t list[256]; wcsncpy(list, MODELS[i].files, 255); list[255] = 0;
+        for (wchar_t *x = list, *nx; x && *x; x = nx) { nx = wcschr(x, L'|'); if (nx) *nx++ = 0;
+            swprintf(f, MAX_PATH, L"%ls\\%ls", d, x); if (GetFileAttributesW(f) == INVALID_FILE_ATTRIBUTES) return 0; } }
+    return 1;
 }
 static void model_dir(int i, wchar_t *out) {
     if (i == 0) { swprintf(out, MAX_PATH, L"%ls\\model-small", dirExe); wchar_t f[MAX_PATH]; swprintf(f, MAX_PATH, L"%ls\\am\\final.mdl", out);
@@ -355,7 +360,7 @@ static DWORD WINAPI online_worker(void *u) {
                     DWORD t0 = GetTickCount(); giga = giga_lib(dirExe) ? giga_open(d, th, MODELS[j->midx].kind == MK_TDT) : NULL; gigaIdx = j->midx; logf_("local open %d %p %lu ms", j->midx, giga, GetTickCount() - t0); }
                 if (giga) { DWORD t0 = GetTickCount(); text = giga_run(giga, j->pcm, j->n); logf_("giga %d samples in %lu ms", j->n, GetTickCount() - t0); gigaUse = GetTickCount(); }
                 if (text) { post_text(WM_FINAL, MODELS[j->midx].rich, text);   /* английский Parakeet сам ставит знаки */ free(j->fallback); }
-                else { if (!InterlockedExchange(&errShown, 1)) PostMessageW(hMain, WM_ONERR, 1, (LPARAM)_wcsdup(L"Модель не запустилась")); post_text(WM_FINAL, 0, j->fallback); }
+                else { if (!InterlockedExchange(&errShown, 1)) PostMessageW(hMain, WM_ONERR, 1, (LPARAM)_wcsdup(L"Модель не запустилась: скачай её ещё раз в настройках")); post_text(WM_FINAL, 0, j->fallback); }
             } else {
                 OnlineCfg oc = { keys[e], region, srvUrl, models[e], cfg.lang };
                 if (online_recognize(e, j->pcm, j->n, &oc, &text, err, 400)) { post_text(WM_FINAL, 1, text); free(j->fallback); }
@@ -714,7 +719,7 @@ static void dl_log(const wchar_t *f, ...) {
     swprintf(p, MAX_PATH, L"%ls\\download.log", dirData); FILE *o = _wfopen(p, L"a, ccs=UTF-8"); if (o) { SYSTEMTIME t; GetLocalTime(&t); fwprintf(o, L"%02d.%02d %02d:%02d  %ls\n", t.wDay, t.wMonth, t.wHour, t.wMinute, b); fclose(o); }
 }
 static void unpack_prog(int p) { PostMessageW(hMain, WM_DLPROG, 101, p); }
-static int dl_http(const wchar_t *src, const wchar_t *part) {   // докачивает, если файл уже частично есть
+static int dl_http(const wchar_t *src, const wchar_t *part, long long minB) {   // докачивает, если файл уже частично есть; minB — меньше этого быть не может
     HANDLE f = CreateFileW(part, GENERIC_WRITE, 0, 0, OPEN_ALWAYS, 0, 0);
     if (f == INVALID_HANDLE_VALUE) { wchar_t r[MAX_PATH]; models_root(r); swprintf(dlErr, 400, L"Не получилось создать файл в %ls (ошибка %lu).", r, GetLastError()); return 0; }
     LARGE_INTEGER have = { 0 }; GetFileSizeEx(f, &have);
@@ -727,12 +732,14 @@ static int dl_http(const wchar_t *src, const wchar_t *part) {   // докачи�
             e == 12007 ? L": адрес не найден" : e == 12029 ? L": не удалось подключиться" : e == 12002 ? L": долго нет ответа" : e == 12157 || e == 12175 ? L": ошибка защищённого соединения" : L"");
         if (net) InternetCloseHandle(net); CloseHandle(f); return 0; }
     DWORD st = 0, sl = 4; HttpQueryInfoW(url, HTTP_QUERY_STATUS_CODE | HTTP_QUERY_FLAG_NUMBER, &st, &sl, 0);
+    wchar_t ctype[100] = L""; DWORD cl = sizeof ctype; HttpQueryInfoW(url, HTTP_QUERY_CONTENT_TYPE, ctype, &cl, 0);
+    if (st < 300 && wcsstr(ctype, L"html")) { wcscpy(dlErr, L"Вместо модели пришла веб-страница. Возможно, сеть на работе блокирует такие загрузки: скачай файл в браузере кнопкой «Ссылка»."); goto out; }
     wchar_t lenS[32]; DWORD ls = sizeof lenS; long long clen = 0; if (HttpQueryInfoW(url, HTTP_QUERY_CONTENT_LENGTH, lenS, &ls, 0)) clen = _wtoi64(lenS);
     dl_log(L"%ls: ответ %lu, есть %lld, длина %lld", src, st, have.QuadPart, clen);
     long long total = 0, got = 0;
     if (st == 206) { total = have.QuadPart + clen; got = have.QuadPart; SetFilePointer(f, 0, 0, FILE_END); }
     else if (st == 200) { total = clen; SetFilePointer(f, 0, 0, FILE_BEGIN); SetEndOfFile(f); }
-    else if (st == 416 && have.QuadPart > 1000000) { ok = 1; goto out; }
+    else if (st == 416 && have.QuadPart >= minB) { ok = 1; goto out; }
     else { swprintf(dlErr, 400, L"Сервер ответил ошибкой %lu. Попробуй позже или скачай файл в браузере кнопкой «Ссылка».", st); goto out; }
     { static char b[1 << 16]; DWORD r, w, tick = 0; BOOL rd;
       while (!dlCancel && (rd = InternetReadFile(url, b, sizeof b, &r)) && r) {
@@ -740,7 +747,7 @@ static int dl_http(const wchar_t *src, const wchar_t *part) {   // докачи�
           got += r; if (GetTickCount() - tick > 400) { tick = GetTickCount(); PostMessageW(hMain, WM_DLPROG, total ? (WPARAM)(got * 100 / total) : 0, (LPARAM)(got >> 20)); } }
       if (dlCancel) goto out;
       if (total && got < total) { swprintf(dlErr, 400, L"Связь оборвалась на %lld МБ из %lld. Нажми «Ещё раз»: докачаю с того же места.", got >> 20, total >> 20); goto out; }
-      ok = got > 1000000; if (!ok) wcscpy(dlErr, L"Скачался пустой файл. Возможно, сеть на работе блокирует такие загрузки: скачай файл в браузере кнопкой «Ссылка»."); }
+      ok = got >= minB && got > 0; if (!ok) wcscpy(dlErr, L"Скачался пустой файл. Возможно, сеть на работе блокирует такие загрузки: скачай файл в браузере кнопкой «Ссылка»."); }
 out:
     InternetCloseHandle(url); InternetCloseHandle(net); CloseHandle(f); return ok;
 }
@@ -759,14 +766,16 @@ static DWORD WINAPI download(void *u) {
             if (fromFile) { wchar_t s2[MAX_PATH]; swprintf(s2, MAX_PATH, L"%ls\\%ls", from, f);
                 if (!CopyFileW(s2, dst, FALSE)) { swprintf(dlErr, 400, L"Рядом с выбранным файлом нет %ls. Положи model.int8.onnx и tokens.txt в одну папку.", f); ok = 0; } continue; }
             swprintf(tmp, MAX_PATH, L"%ls.part", dst); swprintf(url, 1024, L"%ls%ls", MODELS[i].url, f);
-            ok = dl_http(url, tmp); if (ok) { DeleteFileW(dst); ok = MoveFileW(tmp, dst); }
+            int big = wcsstr(f, L".onnx") != NULL;   // tokens.txt весит меньше килобайта — прежняя проверка «не меньше 1 МБ» его браковала
+            if (!big) DeleteFileW(tmp);   // маленький файл проще скачать заново, чем докачивать
+            ok = dl_http(url, tmp, big ? 1000000 : 1); if (ok) { DeleteFileW(dst); ok = MoveFileW(tmp, dst); }
         }
         if (ok && !model_ok(i)) { ok = 0; wcscpy(dlErr, L"Файлы скачались, но модель не найдена. Нажми «Ещё раз»."); }
         dl_log(L"%ls: %ls %ls", MODELS[i].dir, ok ? L"готово" : L"ошибка", dlErr);
         dlRun = 0; PostMessageW(hMain, WM_DLPROG, ok ? 200 : dlCancel ? 202 : 201, 0); return 0;
     }
     if (fromFile) { wcscpy(src, dlFile); dlFile[0] = 0; bz = !_wcsicmp(src + (wcslen(src) > 4 ? wcslen(src) - 4 : 0), L".bz2"); ok = 1; }
-    else { ok = dl_http(MODELS[i].url, part); wcscpy(src, part); }
+    else { ok = dl_http(MODELS[i].url, part, 1000000); wcscpy(src, part); }
     if (ok) {
         PostMessageW(hMain, WM_DLPROG, 101, 0);
         if (bz) { ok = untar_bz2(src, md, &dlCancel, unpack_prog); if (!ok && !dlCancel) wcscpy(dlErr, L"Не получилось распаковать: файл повреждён или на диске мало места. Нажми «Ещё раз»."); }

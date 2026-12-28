@@ -78,7 +78,9 @@ func modelDir(_ i: Int) -> URL {
 }
 func modelFilesIn(_ i: Int, _ d: URL) -> Bool {
     let f = MODELS[i].kind == .vosk ? "am/final.mdl" : MODELS[i].kind == .tdt ? "encoder.int8.onnx" : "model.int8.onnx"
-    return FileManager.default.fileExists(atPath: d.appendingPathComponent(f).path)
+    let fm = FileManager.default
+    // модель из отдельных файлов: нужны все (без tokens.txt она не запустится)
+    return ([f] + MODELS[i].files).allSatisfy { fm.fileExists(atPath: d.appendingPathComponent($0).path) }
 }
 func modelOK(_ i: Int?) -> Bool {
     guard let i = i, MODELS.indices.contains(i) else { return false }
@@ -167,6 +169,7 @@ final class Downloader: ObservableObject {
     private func fetchFiles(_ i: Int, _ files: [String], _ k: Int) {
         let dir = modelDir(i); try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         if k >= files.count { return finish(i, modelOK(i) ? nil : "файлы скачались не полностью") }
+        if FileManager.default.fileExists(atPath: dir.appendingPathComponent(files[k]).path) { return fetchFiles(i, files, k + 1) }   // уже скачан
         guard let url = URL(string: MODELS[i].url + files[k]) else { return finish(i, "неверная ссылка") }
         run(url, dir.appendingPathComponent(files[k]), label: "файл \(k + 1) из \(files.count)") { [weak self] e in
             if let e = e { self?.finish(i, e) } else { self?.fetchFiles(i, files, k + 1) }
