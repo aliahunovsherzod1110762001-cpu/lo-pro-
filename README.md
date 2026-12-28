@@ -47,8 +47,8 @@ Telegram: [t.me/loproprogram](https://t.me/loproprogram)
 |---|---|---|---|---|
 | Русский | Vosk, встроено | Vosk, 1,8 ГБ | GigaAM v3, 163 МБ (знаки голосом) | GigaAM v4, 167 МБ (сама ставит знаки, заглавные и цифры) |
 | English | Vosk, 40 МБ | Vosk, 128 МБ | Parakeet, 105 МБ | GigaAM v4, 167 МБ |
-| Қазақша | Vosk, 42 МБ | Vosk, 378 МБ | — | — |
-| O‘zbekcha | Vosk, 49 МБ | — | — | GigaAM Uzbek, 590 МБ* |
+| Қазақша | Vosk, 42 МБ | Vosk, 378 МБ | — | GigaAM Multilingual v2, 790 МБ |
+| O‘zbekcha | Vosk, 49 МБ | — | GigaAM Uzbek, 590 МБ* | GigaAM Multilingual v2, 790 МБ |
 
 \* Модель GigaAM Uzbek можно использовать только в личных и некоммерческих целях (лицензия её автора).
 

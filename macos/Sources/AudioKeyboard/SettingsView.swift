@@ -185,6 +185,7 @@ struct RecTab: View {
         var s = "Эту модель (\(MODELS[i].size)) нужно скачать один раз."
         if i == M_GIGA3 && modelOK(M_GIGA2) { s += " Пока работает GigaAM v2, она уже скачана." }
         else if i == M_GIGA4 && modelOK(M_GIGA3P) { s += " Пока работает GigaAM v3, она уже скачана." }
+        else if i == M_ML2UZ && modelOK(M_UZ600) { s += " Пока работает GigaAM Uzbek, она уже скачана." }
         else if MODELS[i].tier > 0 && modelOK(modelFind(c.lang, 0)) { s += " Пока будет работать быстрая." }
         return s + " Если не скачивается: «Ссылка» откроет её в браузере, потом нажми «Из файла…».\n\n" + MODELS[i].about
     }

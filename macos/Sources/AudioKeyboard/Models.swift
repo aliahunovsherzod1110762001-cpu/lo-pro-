@@ -15,6 +15,12 @@ struct ModelInfo {
 private let AC = "https://alphacephei.com/vosk/models/"
 private let SO = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/"
 
+// GigaAM Multilingual v2 (Сбер, MIT, 21 язык): одна модель на узбекский и казахский
+private let ML2DIR = "sherpa-onnx-gigaam-multilingual-v2-e2e"
+private let ML2URL = "https://huggingface.co/Gramjr/GigaAM-Multilingual-v2-sherpa-onnx/resolve/6e65549410d0638bb58e03bdb19a282a0f5de644/"
+private let ML2FILES = ["encoder.int8.onnx", "decoder.onnx", "joiner.onnx", "tokens.txt"]
+private let ML2PAGE = "https://huggingface.co/Gramjr/GigaAM-Multilingual-v2-sherpa-onnx/tree/main"
+
 let MODELS: [ModelInfo] = [
     ModelInfo(lang: 0, tier: 0, kind: .vosk, dir: "vosk-model-small-ru-0.22", url: AC + "vosk-model-small-ru-0.22.zip", size: "45 МБ", name: "Быстрое (встроено)",
               about: "Быстрая модель встроена: работает без интернета и почти не нагружает Mac."),
@@ -23,7 +29,7 @@ let MODELS: [ModelInfo] = [
     ModelInfo(lang: 1, tier: 0, kind: .vosk, dir: "vosk-model-small-en-us-0.15", url: AC + "vosk-model-small-en-us-0.15.zip", size: "40 МБ", name: "Быстрое: Vosk (40 МБ)",
               about: "Быстрая модель для английского. Без интернета."),
     ModelInfo(lang: 2, tier: 0, kind: .vosk, dir: "vosk-model-small-uz-0.22", url: AC + "vosk-model-small-uz-0.22.zip", size: "49 МБ", name: "Быстрое: Vosk (49 МБ)",
-              about: "Быстрая модель для узбекского, без интернета. Пишет слабо: лучше скачай GigaAM Uzbek."),
+              about: "Быстрая модель для узбекского, без интернета. Пишет слабо: лучше скачай GigaAM."),
     ModelInfo(lang: 0, tier: 9, kind: .ctc, dir: "sherpa-onnx-nemo-ctc-giga-am-v2-russian-2025-04-19", url: SO + "sherpa-onnx-nemo-ctc-giga-am-v2-russian-2025-04-19.tar.bz2",
               size: "170 МБ", name: "Очень хорошее: GigaAM v2 (170 МБ)",
               about: "GigaAM v2 от Сбера: очень хорошо распознаёт русский без интернета. Знаки ставь голосом. Ещё лучше — GigaAM v4."),
@@ -36,10 +42,10 @@ let MODELS: [ModelInfo] = [
               about: "Быстрая модель для казахского. Без интернета."),
     ModelInfo(lang: 2, tier: 2, kind: .ctc, dir: "sherpa-onnx-gigaam-uzbek-600m",
               url: "https://huggingface.co/Alex13/sherpa-onnx-gigaam-uzbek-600m/resolve/b53434a0b06418831dbc1cec73d6b851054f593d/",
-              size: "590 МБ", name: "Лучшее: GigaAM Uzbek (590 МБ)", rich: true, files: ["model.int8.onnx", "tokens.txt"],
+              size: "590 МБ", name: "Очень хорошее: GigaAM Uzbek (590 МБ)", rich: true, files: ["model.int8.onnx", "tokens.txt"],
               page: "https://huggingface.co/Alex13/sherpa-onnx-gigaam-uzbek-600m/tree/main",
-              about: "GigaAM Uzbek: лучшее открытое распознавание узбекского, сама ставит знаки. Можно только для личного и некоммерческого использования (лицензия автора модели)."),
-    ModelInfo(lang: 3, tier: 1, kind: .vosk, dir: "vosk-model-kz-0.15", url: AC + "vosk-model-kz-0.15.zip", size: "378 МБ", name: "Точное: Vosk (378 МБ) — советую",
+              about: "GigaAM Uzbek: дообучена на 1600 часах узбекской речи, в том числе разговорной; сама ставит знаки. Попробуй и её, и Multilingual v2: какая лучше понимает твою речь. Только для личного и некоммерческого использования (лицензия автора модели)."),
+    ModelInfo(lang: 3, tier: 1, kind: .vosk, dir: "vosk-model-kz-0.15", url: AC + "vosk-model-kz-0.15.zip", size: "378 МБ", name: "Точное: Vosk (378 МБ)",
               about: "Точная модель Vosk для казахского. Без интернета, около 1 ГБ памяти во время диктовки."),
     ModelInfo(lang: 0, tier: 8, kind: .ctc, dir: "sherpa-onnx-nemo-ctc-punct-giga-am-v3-russian-2025-12-16",
               url: SO + "sherpa-onnx-nemo-ctc-punct-giga-am-v3-russian-2025-12-16.tar.bz2", size: "163 МБ",
@@ -57,11 +63,19 @@ let MODELS: [ModelInfo] = [
               url: SO + "sherpa-onnx-nemo-transducer-punct-giga-am-v4-ru-en-2026-11-28.tar.bz2", size: "167 МБ",
               name: "Лучшее: GigaAM v4 (167 МБ) — советую", rich: true,
               about: "GigaAM v4 от Сбера (ноябрь 2026): лучшее распознавание английского без интернета, сама ставит знаки и заглавные. Та же модель понимает и русский."),
+    ModelInfo(lang: 2, tier: 3, kind: .tdt, dir: ML2DIR, url: ML2URL, size: "790 МБ", name: "Лучшее: GigaAM Multilingual v2 (790 МБ)", rich: true,
+              files: ML2FILES, page: ML2PAGE,
+              about: "GigaAM Multilingual v2 от Сбера (ноябрь 2026, свободная лицензия MIT): самая точная открытая модель для узбекского по замерам авторов. Сама ставит знаки, заглавные и цифры. Если твою разговорную речь лучше понимает GigaAM Uzbek, выбери её."),
+    ModelInfo(lang: 3, tier: 3, kind: .tdt, dir: ML2DIR, url: ML2URL, size: "790 МБ", name: "Лучшее: GigaAM Multilingual v2 (790 МБ) — советую", rich: true,
+              files: ML2FILES, page: ML2PAGE,
+              about: "GigaAM Multilingual v2 от Сбера (ноябрь 2026, свободная лицензия MIT): самая точная открытая модель для казахского. Сама ставит знаки, заглавные и цифры."),
 ]
 let M_GIGA2 = 4      // GigaAM v2 больше не предлагаем, но если уже скачана, работает, пока не скачана v3
 let M_GIGA3 = 11
 let M_GIGA3P = 10    // GigaAM v3 со знаками: работает вместо v4, пока та не скачана
 let M_GIGA4 = 12
+let M_UZ600 = 8      // GigaAM Uzbek: работает вместо Multilingual v2, пока та не скачана
+let M_ML2UZ = 14
 
 func modelFind(_ lang: Int, _ tier: Int) -> Int? { MODELS.firstIndex { $0.lang == lang && $0.tier == tier } }
 func modelsFor(_ lang: Int) -> [Int] { MODELS.indices.filter { MODELS[$0].lang == lang && MODELS[$0].tier <= 3 }.sorted { MODELS[$0].tier < MODELS[$1].tier } }
