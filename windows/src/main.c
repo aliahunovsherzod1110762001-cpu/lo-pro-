@@ -20,7 +20,7 @@
 
 #define APPNAME L"Lo Pro Аудиоклавиатура"
 #define SHORTNAME L"Аудиоклавиатура"
-#define VERSION L"1.6"
+#define VERSION L"1.7"
 #define WM_PARTIAL (WM_APP+1)
 #define WM_FINAL   (WM_APP+2)
 #define WM_STATE   (WM_APP+3)
@@ -38,14 +38,15 @@ enum { TM_TYPE = 1, TM_HOLD, TM_ANIM, TM_TIP, TM_IDLE, TM_ECO, TM_WAV = 99 };
 /* ---------- настройки ---------- */
 typedef struct {
     int hotMod, hotVk, fixMod, fixVk, hold, autostop, mic, button, showTip, beep;
-    int lang, engine, q[4], capStart, digits, spaceBefore, voiceCmds, enginePunct, unload;
+    int lang, engine, q[8], capStart, digits, spaceBefore, voiceCmds, enginePunct, unload;
     int btnX, btnY, welcomed;
 } Cfg;
 static Cfg cfg;
 static wchar_t keys[8][300], region[64], srvUrl[512], models[8][96];
 static const int STOPS[] = { 3, 5, 10, 0 };
 static const int UNLOADS[] = { 5, 10, 30, 0 };
-static const wchar_t *LANGS[] = { L"Русский", L"English", L"O‘zbekcha", L"Қазақша" };
+static const wchar_t *LANGS[] = { L"Русский", L"English", L"O‘zbekcha", L"Қазақша", L"Беларуская", L"Кыргызча", L"Türkmençe", L"Тоҷикӣ" };
+#define NLANG 8
 static wchar_t dirExe[MAX_PATH], dirData[MAX_PATH], dirLocal[MAX_PATH], iniPath[MAX_PATH], dictPath[MAX_PATH];
 static wchar_t modelsDir[MAX_PATH];   /* своя папка для моделей; пусто — %LOCALAPPDATA%\\Diktovka\\models */
 
@@ -64,12 +65,12 @@ static void cfg_load(void) {
     cfg.hold = ini_get(L"hold", 0); cfg.autostop = ini_get(L"autostop", 1); cfg.mic = ini_get(L"mic", -1);
     cfg.button = ini_get(L"button2", 0); cfg.showTip = ini_get(L"showTip", 1); cfg.beep = ini_get(L"beep", 1);
     cfg.lang = ini_get(L"lang", 0); cfg.engine = ini_get(L"engine", 0);
-    for (int i = 0; i < 4; i++) { wchar_t k[8]; swprintf(k, 8, L"q%d", i); cfg.q[i] = ini_get(k, i == 0 ? ini_get(L"model", 0) : 0); if (cfg.q[i] < 0 || cfg.q[i] > 3) cfg.q[i] = 0; }
+    for (int i = 0; i < NLANG; i++) { wchar_t k[8]; swprintf(k, 8, L"q%d", i); cfg.q[i] = ini_get(k, i == 0 ? ini_get(L"model", 0) : i >= 4 ? 3 : 0); if (cfg.q[i] < 0 || cfg.q[i] > 3) cfg.q[i] = 0; }
     cfg.capStart = ini_get(L"capStart", 1); cfg.digits = ini_get(L"digits", 1); cfg.spaceBefore = ini_get(L"spaceBefore", 0);
     cfg.voiceCmds = ini_get(L"voiceCmds", 1); cfg.enginePunct = ini_get(L"enginePunct", 1); cfg.unload = ini_get(L"unload", 1);
     cfg.btnX = ini_get(L"btnX", -100000); cfg.btnY = ini_get(L"btnY", -100000); cfg.welcomed = ini_get(L"welcomed2", 0);
     if (cfg.autostop < 0 || cfg.autostop > 3) cfg.autostop = 1; if (cfg.unload < 0 || cfg.unload > 3) cfg.unload = 1;
-    if (cfg.lang < 0 || cfg.lang > 3) cfg.lang = 0; if (cfg.engine < 0 || cfg.engine >= ONLINE_N) cfg.engine = 0;
+    if (cfg.lang < 0 || cfg.lang >= NLANG) cfg.lang = 0; if (cfg.engine < 0 || cfg.engine >= ONLINE_N) cfg.engine = 0;
     for (int e = 1; e < ONLINE_N; e++) { wchar_t k[16], h[1200]; swprintf(k, 16, L"key%d", e); ini_gets(k, h, 1200); key_decrypt(h, keys[e], 300);
         swprintf(k, 16, L"modelName%d", e); ini_gets(k, models[e], 96); }
     ini_gets(L"region", region, 64); ini_gets(L"server", srvUrl, 512);
@@ -79,7 +80,7 @@ static void cfg_save(void) {
     ini_set(L"hotMod", cfg.hotMod); ini_set(L"hotVk", cfg.hotVk); ini_set(L"fixMod", cfg.fixMod); ini_set(L"fixVk", cfg.fixVk);
     ini_set(L"hold", cfg.hold); ini_set(L"autostop", cfg.autostop); ini_set(L"mic", cfg.mic); ini_set(L"button2", cfg.button);
     ini_set(L"showTip", cfg.showTip); ini_set(L"beep", cfg.beep); ini_set(L"lang", cfg.lang); ini_set(L"engine", cfg.engine);
-    for (int i = 0; i < 4; i++) { wchar_t k[8]; swprintf(k, 8, L"q%d", i); ini_set(k, cfg.q[i]); } ini_set(L"capStart", cfg.capStart); ini_set(L"digits", cfg.digits); ini_set(L"spaceBefore", cfg.spaceBefore);
+    for (int i = 0; i < NLANG; i++) { wchar_t k[8]; swprintf(k, 8, L"q%d", i); ini_set(k, cfg.q[i]); } ini_set(L"capStart", cfg.capStart); ini_set(L"digits", cfg.digits); ini_set(L"spaceBefore", cfg.spaceBefore);
     ini_set(L"voiceCmds", cfg.voiceCmds); ini_set(L"enginePunct", cfg.enginePunct); ini_set(L"unload", cfg.unload);
     ini_set(L"btnX", cfg.btnX); ini_set(L"btnY", cfg.btnY); ini_set(L"welcomed2", cfg.welcomed);
 }
@@ -260,6 +261,14 @@ static const ModelInfo MODELS[] = {
       L"Лучшее: GigaAM v4 (167 МБ) — советую", 1 },
     { 2, 3, MK_TDT, ML2DIR, ML2URL, L"790 МБ", L"Лучшее: GigaAM Multilingual v2 (790 МБ)", 1, ML2FILES, ML2PAGE },
     { 3, 3, MK_TDT, ML2DIR, ML2URL, L"790 МБ", L"Лучшее: GigaAM Multilingual v2 (790 МБ) — советую", 1, ML2FILES, ML2PAGE },
+    { 5, 0, MK_VOSK, L"vosk-model-small-ky-0.42", AC L"vosk-model-small-ky-0.42.zip", L"49 МБ", L"Быстрое: Vosk (49 МБ)" },
+    { 5, 1, MK_VOSK, L"vosk-model-ky-0.42", AC L"vosk-model-ky-0.42.zip", L"1,1 ГБ", L"Точное: Vosk (1,1 ГБ)" },
+    { 7, 0, MK_VOSK, L"vosk-model-small-tg-0.22", AC L"vosk-model-small-tg-0.22.zip", L"50 МБ", L"Быстрое: Vosk (50 МБ)" },
+    { 7, 1, MK_VOSK, L"vosk-model-tg-0.22", AC L"vosk-model-tg-0.22.zip", L"327 МБ", L"Точное: Vosk (327 МБ)" },
+    { 4, 3, MK_TDT, ML2DIR, ML2URL, L"790 МБ", L"Лучшее: GigaAM Multilingual v2 (790 МБ)", 1, ML2FILES, ML2PAGE },
+    { 5, 3, MK_TDT, ML2DIR, ML2URL, L"790 МБ", L"Лучшее: GigaAM Multilingual v2 (790 МБ) — советую", 1, ML2FILES, ML2PAGE },
+    { 6, 3, MK_TDT, ML2DIR, ML2URL, L"790 МБ", L"Лучшее: GigaAM Multilingual v2 (790 МБ)", 1, ML2FILES, ML2PAGE },
+    { 7, 3, MK_TDT, ML2DIR, ML2URL, L"790 МБ", L"Лучшее: GigaAM Multilingual v2 (790 МБ) — советую", 1, ML2FILES, ML2PAGE },
 };
 #define M_GIGA2 4    /* GigaAM v2: больше не предлагаем, но если уже скачана, работает вместо v3 без знаков, пока та не скачана */
 #define M_GIGA3 11
@@ -287,7 +296,7 @@ static void model_dir(int i, wchar_t *out) {
 }
 static int model_ok(int i) { if (i < 0) return 0; wchar_t d[MAX_PATH]; model_dir(i, d); return model_files_in(i, d); }
 static int model_find(int lang, int tier) { for (int i = 0; i < NMODELS; i++) if (MODELS[i].lang == lang && MODELS[i].tier == tier) return i; return -1; }
-static int model_for_lang(int lang, int q) { int i = model_find(lang, q); return i < 0 ? model_find(lang, 0) : i; }
+static int model_for_lang(int lang, int q) { int i = model_find(lang, q); for (int t = 0; t < 4 && i < 0; t++) i = model_find(lang, t); return i; }   /* у белорусского и туркменского нет быстрой модели */
 static int cur_model(void) { return model_for_lang(cfg.lang, cfg.q[cfg.lang]); }
 
 /* ---------- распознавание ---------- */
@@ -393,6 +402,9 @@ static void listen_session(void) {
     static short ph[PHMAX]; int phn = 0;
     int online = cfg.engine > 0, jobEngine = cfg.engine, fast = model_find(cfg.lang, 0), want = cur_model();
     if (!model_ok(want)) want = want == M_GIGA3 && model_ok(M_GIGA2) ? M_GIGA2 : want == M_GIGA4 && model_ok(M_GIGA3P) ? M_GIGA3P : want == M_ML2UZ && model_ok(M_UZ600) ? M_UZ600 : fast;   // выбранная ещё не скачана: пока GigaAM v2 или быстрая
+    if (want < 0 || !model_ok(want)) {   // у языка нет быстрой модели, а выбранная ещё не скачана
+        if (!online) { post_err(L"Для этого языка нужно скачать модель: Настройки → Распознавание → «Скачать». Или выбери онлайн-сервис."); wantListen = 0; CloseHandle(ev); return; }
+        want = 0; }
     if (online) want = model_ok(fast) ? fast : 0;                           // онлайн: Vosk только слушает, где кончаются фразы
     else if (MODELS[want].kind != MK_VOSK) {                                // GigaAM / Parakeet пишут фразы, Vosk слушает паузы
         if (giga_lib(dirExe)) { online = 1; jobEngine = -1; jobModel = want; } want = model_ok(fast) ? fast : 0; }
@@ -915,7 +927,19 @@ static void model_status(void) {
         [13] = L"GigaAM v4 от Сбера (ноябрь 2026): лучшее распознавание английского без интернета, сама ставит знаки и заглавные. Та же модель понимает и русский.",
         [14] = L"GigaAM Multilingual v2 от Сбера (ноябрь 2026, свободная лицензия MIT): самая точная открытая модель для узбекского по замерам авторов. "
                L"Сама ставит знаки, заглавные и цифры. Если твою разговорную речь лучше понимает GigaAM Uzbek, выбери её.",
-        [15] = L"GigaAM Multilingual v2 от Сбера (ноябрь 2026, свободная лицензия MIT): самая точная открытая модель для казахского. Сама ставит знаки, заглавные и цифры." };
+        [15] = L"GigaAM Multilingual v2 от Сбера (ноябрь 2026, свободная лицензия MIT): самая точная открытая модель для казахского. Сама ставит знаки, заглавные и цифры.",
+        [16] = L"Быстрая модель для кыргызского, без интернета. Пишет заметно хуже, чем GigaAM Multilingual v2.",
+        [17] = L"Точная модель Vosk для кыргызского. Без интернета, занимает несколько гигабайт памяти во время диктовки.",
+        [18] = L"Быстрая модель для таджикского, без интернета. Пишет заметно хуже, чем GigaAM Multilingual v2.",
+        [19] = L"Точная модель Vosk для таджикского. Без интернета, около 1 ГБ памяти во время диктовки.",
+        [20] = L"GigaAM Multilingual v2 от Сбера (свободная лицензия MIT): распознаёт белорусский без интернета, сама ставит знаки, заглавные и цифры. "
+               L"Если она уже скачана для другого языка, второй раз качать не нужно.",
+        [21] = L"GigaAM Multilingual v2 от Сбера (свободная лицензия MIT): лучшее открытое распознавание кыргызского, сама ставит знаки, заглавные и цифры. "
+               L"Если она уже скачана для другого языка, второй раз качать не нужно.",
+        [22] = L"GigaAM Multilingual v2 от Сбера (свободная лицензия MIT): распознаёт туркменский без интернета, сама ставит знаки, заглавные и цифры. "
+               L"Если она уже скачана для другого языка, второй раз качать не нужно.",
+        [23] = L"GigaAM Multilingual v2 от Сбера (свободная лицензия MIT): лучшее открытое распознавание таджикского, сама ставит знаки, заглавные и цифры. "
+               L"Если она уже скачана для другого языка, второй раз качать не нужно." };
     if (cfg.engine) wcscpy(s, ONLINE[cfg.engine].help);
     else if (!ok) swprintf(s, 400, L"Эту модель (%ls) нужно скачать один раз.%ls Если не скачивается: «Ссылка» откроет её в браузере, потом нажми «Из файла…».", MODELS[i].size,
         i == M_GIGA3 && model_ok(M_GIGA2) ? L" Пока работает GigaAM v2, она уже скачана." : i == M_GIGA4 && model_ok(M_GIGA3P) ? L" Пока работает GigaAM v3, она уже скачана." : i == M_ML2UZ && model_ok(M_UZ600) ? L" Пока работает GigaAM Uzbek, она уже скачана." : MODELS[i].tier && model_ok(model_find(cfg.lang, 0)) ? L" Пока будет работать быстрая." : L"");
@@ -1022,7 +1046,9 @@ static LRESULT CALLBACK set_proc(HWND w, UINT m, WPARAM wp, LPARAM lp) {
         check(w, 2, L"Ставить знаки препинания сам (онлайн-сервисы)", y, ID_EPUN, cfg.enginePunct); y += 40;
         label(w, 2, 0, L"Русский: «запятая», «точка», «вопросительный знак», «восклицательный знак», «двоеточие», «тире», «новая строка», "
             L"«новый абзац», «открыть скобку». Отдельной фразой: «отправить» (Enter), «удали» (стереть фразу), «удали слово», «стоп».\n\n"
-            L"English: comma, period, question mark, new line, send, delete, stop.\nO‘zbekcha: vergul, nuqta, so'roq belgisi, yangi qator, yubor, o'chir.\nҚазақша: үтір, нүкте, сұрақ белгісі, жаңа жол, жібер, өшір, тоқта.", 24, y, 470, 190, ID_CMDS);
+            L"English: comma, period, question mark, new line, send, delete, stop.\nO‘zbekcha: vergul, nuqta, so'roq belgisi, yangi qator, yubor, o'chir.\nҚазақша: үтір, нүкте, сұрақ белгісі, жаңа жол, жібер, өшір, тоқта.\n"
+            L"Беларуская: коска, кропка, пытальнік, новы радок, адправіць, выдалі, стоп.\nКыргызча: үтүр, чекит, суроо белгиси, жаңы сап, жөнөт, өчүр, токто.\n"
+            L"Türkmençe: otur, nokat, sorag belgisi, täze setir, iber, poz, dur.\nТоҷикӣ: вергул, нуқта, аломати савол, сатри нав, фирист, нест кун, ист.", 24, y, 470, 190, ID_CMDS);
         y += fit_h(GetDlgItem(w, ID_CMDS)) + 8;
         ctl(w, 2, 0, L"BUTTON", L"Словарь и обучение…", WS_TABSTOP, 24, y, 200, 32, ID_DICT);
         /* О программе */
@@ -1049,7 +1075,7 @@ static LRESULT CALLBACK set_proc(HWND w, UINT m, WPARAM wp, LPARAM lp) {
         cb_add(w, ID_STOP, L"через 3 секунды"); cb_add(w, ID_STOP, L"через 5 секунд"); cb_add(w, ID_STOP, L"через 10 секунд"); cb_add(w, ID_STOP, L"не останавливаться");
         cb_add(w, ID_MIC, L"Как в Windows (по умолчанию)");
         for (UINT i = 0; i < waveInGetNumDevs(); i++) { WAVEINCAPSW c; if (!waveInGetDevCapsW(i, &c, sizeof c)) cb_add(w, ID_MIC, c.szPname); }
-        for (int i = 0; i < 4; i++) cb_add(w, ID_LANG, LANGS[i]);
+        for (int i = 0; i < NLANG; i++) cb_add(w, ID_LANG, LANGS[i]);
         for (int i = 0; i < ONLINE_N; i++) cb_add(w, ID_ENG, ONLINE[i].name);
         cb_add(w, ID_UNL, L"через 5 минут простоя"); cb_add(w, ID_UNL, L"через 10 минут простоя"); cb_add(w, ID_UNL, L"через 30 минут простоя"); cb_add(w, ID_UNL, L"никогда");
         SendDlgItemMessageW(w, ID_MODE, CB_SETCURSEL, cfg.hold, 0); SendDlgItemMessageW(w, ID_STOP, CB_SETCURSEL, cfg.autostop, 0);

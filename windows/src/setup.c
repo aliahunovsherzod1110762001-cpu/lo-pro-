@@ -6,7 +6,7 @@
 #include <stdio.h>
 #include "miniz/miniz.h"
 
-#define VER L"1.6"
+#define VER L"1.7"
 #define NAME L"Lo Pro Аудиоклавиатура"
 static HINSTANCE hi; static HWND win, prog, stat; static HFONT fUi, fBig, fHead; static double k = 1; static int page;
 static wchar_t dir[MAX_PATH]; static HICON icon;

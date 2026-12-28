@@ -16,8 +16,8 @@ const OnlineInfo ONLINE[] = {
 };
 const int ONLINE_N = sizeof ONLINE / sizeof *ONLINE;
 
-static const char *LANG2[] = { "ru", "en", "uz", "kk" };
-static const char *LANG5[] = { "ru-RU", "en-US", "uz-UZ", "kk-KZ" };
+static const char *LANG2[] = { "ru", "en", "uz", "kk", "be", "ky", "tk", "tg" };
+static const char *LANG5[] = { "ru-RU", "en-US", "uz-UZ", "kk-KZ", "be-BY", "ky-KG", "tk-TM", "tg-TJ" };
 
 static char *u8(const wchar_t *w) {
     int n = WideCharToMultiByte(CP_UTF8, 0, w ? w : L"", -1, 0, 0, 0, 0); char *s = malloc(n);
@@ -95,7 +95,7 @@ static void err_from(int status, const char *resp, wchar_t *err, int cap) {
 int online_recognize(int engine, const short *pcm, int samples, const OnlineCfg *c, wchar_t **text, wchar_t *err, int errcap) {
     *text = NULL; err[0] = 0;
     int bytes = samples * 2, status = -1; char *resp = NULL; const char *field = "text"; int all = 0;
-    char *key = u8(c->key); int lang = c->lang < 0 || c->lang > 3 ? 0 : c->lang;
+    char *key = u8(c->key); int lang = c->lang < 0 || c->lang > 7 ? 0 : c->lang;
     if ((engine >= 1 && engine <= 5) && !key[0]) { swprintf(err, errcap, L"не указан ключ"); free(key); return 0; }
     if (engine == 1 || engine == 2 || engine == 6) {
         wchar_t url[1024]; const wchar_t *model = c->model && *c->model ? c->model : ONLINE[engine].model;

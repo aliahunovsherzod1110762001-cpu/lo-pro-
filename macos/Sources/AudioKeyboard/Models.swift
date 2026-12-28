@@ -69,7 +69,26 @@ let MODELS: [ModelInfo] = [
     ModelInfo(lang: 3, tier: 3, kind: .tdt, dir: ML2DIR, url: ML2URL, size: "790 МБ", name: "Лучшее: GigaAM Multilingual v2 (790 МБ) — советую", rich: true,
               files: ML2FILES, page: ML2PAGE,
               about: "GigaAM Multilingual v2 от Сбера (ноябрь 2026, свободная лицензия MIT): самая точная открытая модель для казахского. Сама ставит знаки, заглавные и цифры."),
+    ModelInfo(lang: 5, tier: 0, kind: .vosk, dir: "vosk-model-small-ky-0.42", url: AC + "vosk-model-small-ky-0.42.zip", size: "49 МБ", name: "Быстрое: Vosk (49 МБ)",
+              about: "Быстрая модель для кыргызского, без интернета. Пишет заметно хуже, чем GigaAM Multilingual v2."),
+    ModelInfo(lang: 5, tier: 1, kind: .vosk, dir: "vosk-model-ky-0.42", url: AC + "vosk-model-ky-0.42.zip", size: "1,1 ГБ", name: "Точное: Vosk (1,1 ГБ)",
+              about: "Точная модель Vosk для кыргызского. Без интернета, занимает несколько гигабайт памяти во время диктовки."),
+    ModelInfo(lang: 7, tier: 0, kind: .vosk, dir: "vosk-model-small-tg-0.22", url: AC + "vosk-model-small-tg-0.22.zip", size: "50 МБ", name: "Быстрое: Vosk (50 МБ)",
+              about: "Быстрая модель для таджикского, без интернета. Пишет заметно хуже, чем GigaAM Multilingual v2."),
+    ModelInfo(lang: 7, tier: 1, kind: .vosk, dir: "vosk-model-tg-0.22", url: AC + "vosk-model-tg-0.22.zip", size: "327 МБ", name: "Точное: Vosk (327 МБ)",
+              about: "Точная модель Vosk для таджикского. Без интернета, около 1 ГБ памяти во время диктовки."),
+    ModelInfo(lang: 4, tier: 3, kind: .tdt, dir: ML2DIR, url: ML2URL, size: "790 МБ", name: "Лучшее: GigaAM Multilingual v2 (790 МБ)", rich: true,
+              files: ML2FILES, page: ML2PAGE, about: ml2About("белорусский без интернета")),
+    ModelInfo(lang: 5, tier: 3, kind: .tdt, dir: ML2DIR, url: ML2URL, size: "790 МБ", name: "Лучшее: GigaAM Multilingual v2 (790 МБ) — советую", rich: true,
+              files: ML2FILES, page: ML2PAGE, about: ml2About("кыргызский лучше всех открытых моделей")),
+    ModelInfo(lang: 6, tier: 3, kind: .tdt, dir: ML2DIR, url: ML2URL, size: "790 МБ", name: "Лучшее: GigaAM Multilingual v2 (790 МБ)", rich: true,
+              files: ML2FILES, page: ML2PAGE, about: ml2About("туркменский без интернета")),
+    ModelInfo(lang: 7, tier: 3, kind: .tdt, dir: ML2DIR, url: ML2URL, size: "790 МБ", name: "Лучшее: GigaAM Multilingual v2 (790 МБ) — советую", rich: true,
+              files: ML2FILES, page: ML2PAGE, about: ml2About("таджикский лучше всех открытых моделей")),
 ]
+private func ml2About(_ what: String) -> String {
+    "GigaAM Multilingual v2 от Сбера (свободная лицензия MIT): распознаёт \(what), сама ставит знаки, заглавные и цифры. Если она уже скачана для другого языка, второй раз качать не нужно."
+}
 let M_GIGA2 = 4      // GigaAM v2 больше не предлагаем, но если уже скачана, работает, пока не скачана v3
 let M_GIGA3 = 11
 let M_GIGA3P = 10    // GigaAM v3 со знаками: работает вместо v4, пока та не скачана
@@ -100,7 +119,7 @@ func modelOK(_ i: Int?) -> Bool {
     guard let i = i, MODELS.indices.contains(i) else { return false }
     return modelFilesIn(i, modelDir(i))
 }
-func curModel(lang: Int, q: [Int]) -> Int { modelFind(lang, q[lang]) ?? modelFind(lang, 0) ?? 0 }
+func curModel(lang: Int, q: [Int]) -> Int { modelFind(lang, q[lang]) ?? modelsFor(lang).first ?? 0 }
 func bestModel(_ lang: Int) -> Int? { for t in stride(from: 3, to: 0, by: -1) { if let i = modelFind(lang, t) { return i } }; return nil }
 
 /// Скачивание одного файла с докачкой (Range), прогрессом и отменой.
