@@ -1,3 +1,4 @@
+#include <unistd.h>
 // GigaAM, Parakeet и другие модели через sherpa-onnx (без интернета).
 #include <dlfcn.h>
 #include <stdio.h>
@@ -28,7 +29,9 @@ int so_load(const char *path) {
 void *so_open(const char *dir, int threads, int tdt) {
     char model[2048], tokens[2048], dec[2048], joi[2048];
     snprintf(model, sizeof model, tdt ? "%s/encoder.int8.onnx" : "%s/model.int8.onnx", dir);
-    snprintf(dec, sizeof dec, "%s/decoder.int8.onnx", dir); snprintf(joi, sizeof joi, "%s/joiner.int8.onnx", dir);
+    // у Parakeet части сжаты (*.int8.onnx), у GigaAM v4 — нет
+    snprintf(dec, sizeof dec, "%s/decoder.int8.onnx", dir); if (access(dec, R_OK)) snprintf(dec, sizeof dec, "%s/decoder.onnx", dir);
+    snprintf(joi, sizeof joi, "%s/joiner.int8.onnx", dir); if (access(joi, R_OK)) snprintf(joi, sizeof joi, "%s/joiner.onnx", dir);
     snprintf(tokens, sizeof tokens, "%s/tokens.txt", dir);
     SherpaOnnxOfflineRecognizerConfig c; memset(&c, 0, sizeof c);
     c.feat_config.sample_rate = 16000; c.feat_config.feature_dim = 80;

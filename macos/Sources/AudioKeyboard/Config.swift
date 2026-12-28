@@ -23,8 +23,11 @@ enum Paths {
         try? FileManager.default.createDirectory(at: u, withIntermediateDirectories: true)
         return u
     }()
+    /// Папка для моделей по умолчанию; свою можно выбрать в настройках (Cfg.modelsDir).
+    static var defaultModels: URL { support.appendingPathComponent("models", isDirectory: true) }
     static var models: URL {
-        let u = support.appendingPathComponent("models", isDirectory: true)
+        let own = UserDefaults.standard.string(forKey: "modelsDir") ?? ""
+        let u = own.isEmpty ? defaultModels : URL(fileURLWithPath: own, isDirectory: true)
         try? FileManager.default.createDirectory(at: u, withIntermediateDirectories: true)
         return u
     }
@@ -101,7 +104,9 @@ final class Cfg: ObservableObject {
         d.set(welcomed, forKey: "welcomed"); d.set(region, forKey: "region"); d.set(srvUrl, forKey: "srvUrl"); d.set(models, forKey: "models")
     }
     func reset() {
+        let md = d.string(forKey: "modelsDir")   // папку для моделей не сбрасываем: там лежат скачанные модели
         if let id = Bundle.main.bundleIdentifier { d.removePersistentDomain(forName: id) }
+        if let md = md { d.set(md, forKey: "modelsDir") }
         hotCode = defaultHotCode(); hotMods = optionKey; fixCode = kVK_ANSI_Z; fixMods = controlKey | optionKey
         hold = false; autostop = 1; mic = ""; showTip = true; beep = true; lang = 0; engine = 0; q = [0, 0, 0, 0]
         capStart = true; digits = true; spaceBefore = false; voiceCmds = true; enginePunct = true; unload = 1; welcomed = true

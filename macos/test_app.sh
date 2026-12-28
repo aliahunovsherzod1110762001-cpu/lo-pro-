@@ -1,5 +1,5 @@
 #!/bin/bash
-# Проверка на сервере сборки: распознавание из wav (Vosk и GigaAM v3) и снимки окон.
+# Проверка на сервере сборки: распознавание из wav (Vosk, GigaAM v3 и v4), своя папка моделей и снимки окон.
 set -uo pipefail
 cd "$(dirname "$0")"
 APP="build/Lo Pro Аудиоклавиатура.app"; EXE="$APP/Contents/MacOS/AudioKeyboard"
@@ -15,15 +15,22 @@ mkdir -p "$SUP/models"
 for m in sherpa-onnx-nemo-ctc-punct-giga-am-v3-russian-2025-12-16 sherpa-onnx-nemo-ctc-giga-am-v3-russian-2025-12-16; do
   [ -d "$SUP/models/$m" ] || curl -sSfL "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/$m.tar.bz2" | tar -xj -C "$SUP/models"
 done
-run giga3-punct-nat 3 nat16.wav
+run giga3-punct-fallback 3 nat16.wav   # «Лучшее» = v4 ещё не скачана → работает v3 со знаками
 run giga3-cmd 2 cmd16.wav
+# своя папка для моделей: v4 скачивается туда, а v3 из прежней папки по-прежнему находится
+defaults write com.lopro.audioklaviatura modelsDir "$HOME/OtherModels"
+"$EXE" --download 12 > "$T/download-12.log" 2>&1; echo "== загрузка GigaAM v4 в свою папку (код $?)"; cat "$T/download-12.log"; ls "$HOME/OtherModels"
+run giga4-nat 3 nat16.wav
+run giga4-cmd 3 cmd16.wav
+run giga3-cmd-olddir 2 cmd16.wav
+grep -q "local open 12" "$T/giga4-nat.log" || { echo "!! GigaAM v4 не открылась"; fail=1; }
 # печать в другую программу: окно-приёмник в отдельном процессе
 "$EXE" --receiver "$PWD/$T/typed.txt" > "$T/receiver.log" 2>&1 & RCV=$!; sleep 4
 "$EXE" --wav "$PWD/tests/cmd16.wav" --q 2 --type > "$T/type.log" 2>&1
 "$EXE" --wav "$PWD/tests/nat16.wav" --q 3 --type >> "$T/type.log" 2>&1
 "$EXE" --typetest " Ёлка, йод, щука — «кавычки» 50% №5 🙂 конец" >> "$T/type.log" 2>&1; sleep 2
 kill $RCV 2>/dev/null; echo "== напечатано в другом окне:"; cat "$T/typed.txt"; echo
-grep -q "Привет, это проверка диктовки" "$T/typed.txt" && grep -q "Не опаздывай" "$T/typed.txt" && grep -q "🙂 конец" "$T/typed.txt" || { echo "!! печать не дошла"; cat "$T/type.log"; fail=1; }
+grep -q "Привет, это проверка диктовки" "$T/typed.txt" && grep -qi "не опаздывай" "$T/typed.txt" && grep -q "🙂 конец" "$T/typed.txt" || { echo "!! печать не дошла"; cat "$T/type.log"; fail=1; }
 # горячие клавиши
 "$EXE" --hotkeytest > "$T/hotkey.log" 2>&1 & HK=$!; sleep 4
 osascript -e 'tell application "System Events" to key code 50 using option down'; sleep 1

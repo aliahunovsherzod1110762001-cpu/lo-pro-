@@ -6,11 +6,12 @@
 #include <stdio.h>
 #include "miniz/miniz.h"
 
-#define VER L"1.5"
+#define VER L"1.6"
 #define NAME L"Lo Pro Аудиоклавиатура"
 static HINSTANCE hi; static HWND win, prog, stat; static HFONT fUi, fBig, fHead; static double k = 1; static int page;
 static wchar_t dir[MAX_PATH]; static HICON icon;
-enum { ID_DIR = 10, ID_BROWSE, ID_AUTO, ID_START, ID_DESK, ID_INST, ID_RUN, ID_DONE, ID_NOTE };
+enum { ID_DIR = 10, ID_BROWSE, ID_AUTO, ID_START, ID_DESK, ID_INST, ID_RUN, ID_DONE, ID_NOTE, ID_MDIR, ID_MBROWSE };
+static wchar_t mdir[MAX_PATH], mdirDef[MAX_PATH], ini[MAX_PATH];   /* папка для моделей: пишем в настройки программы */
 static HWND ctl[3][16]; static int nctl[3];
 static int S(int v) { return (int)(v * k + .5); }
 static HWND add(int pg, const wchar_t *cls, const wchar_t *t, DWORD st, int x, int y, int w, int h, int id, HFONT f) {
@@ -116,7 +117,14 @@ static LRESULT CALLBACK wp(HWND w, UINT m, WPARAM a, LPARAM l) {
                     if (L < 9 || _wcsicmp(p + L - 9, L"\\Diktovka")) swprintf(dir, MAX_PATH, L"%ls\\Diktovka", p); else wcscpy(dir, p); SetDlgItemTextW(w, ID_DIR, dir); }
                 CoTaskMemFree(id); }
             return 0; }
+        if (LOWORD(a) == ID_MBROWSE) {
+            BROWSEINFOW bi = { w, 0, 0, L"Где хранить модели распознавания? Каждая занимает 0,2–2 ГБ.", BIF_RETURNONLYFSDIRS | BIF_NEWDIALOGSTYLE }; PIDLIST_ABSOLUTE id = SHBrowseForFolderW(&bi);
+            if (id) { wchar_t p[MAX_PATH]; if (SHGetPathFromIDListW(id, p) && p[0]) { size_t L = wcslen(p); while (L > 3 && p[L - 1] == L'\\') p[--L] = 0; wcscpy(mdir, p); SetDlgItemTextW(w, ID_MDIR, mdir); }
+                CoTaskMemFree(id); }
+            return 0; }
         if (LOWORD(a) == ID_INST || (LOWORD(a) == IDOK && page == 0)) {
+            { wchar_t d[MAX_PATH]; swprintf(d, MAX_PATH, L"%ls", ini); *wcsrchr(d, L'\\') = 0; CreateDirectoryW(d, 0);
+              WritePrivateProfileStringW(L"main", L"modelsDir", _wcsicmp(mdir, mdirDef) ? mdir : L"", ini); }
             opt_auto = IsDlgButtonChecked(w, ID_AUTO); opt_start = IsDlgButtonChecked(w, ID_START); opt_desk = IsDlgButtonChecked(w, ID_DESK);
             show_page(1); CloseHandle(CreateThread(0, 0, install, 0, 0, 0)); return 0; }
         if (LOWORD(a) == ID_DONE || (LOWORD(a) == IDOK && page == 2)) {
@@ -143,23 +151,28 @@ int WINAPI wWinMain(HINSTANCE h, HINSTANCE p, LPWSTR c, int s) {
     fHead = CreateFontW(-S(24), 0, 0, 0, 600, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, L"Segoe UI");
     icon = (HICON)LoadImageW(h, MAKEINTRESOURCEW(1), IMAGE_ICON, S(56), S(56), 0);
     wchar_t la[MAX_PATH]; GetEnvironmentVariableW(L"LOCALAPPDATA", la, MAX_PATH); swprintf(dir, MAX_PATH, L"%ls\\Programs\\Diktovka", la);
+    { wchar_t ad[MAX_PATH]; GetEnvironmentVariableW(L"APPDATA", ad, MAX_PATH); swprintf(ini, MAX_PATH, L"%ls\\Diktovka\\settings.ini", ad);
+      swprintf(mdirDef, MAX_PATH, L"%ls\\Diktovka\\models", la); GetPrivateProfileStringW(L"main", L"modelsDir", L"", mdir, MAX_PATH, ini); if (!mdir[0]) wcscpy(mdir, mdirDef); }
     // уже установлена? ставим туда же
     HKEY k0; if (!RegOpenKeyExW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Diktovka", 0, KEY_READ, &k0)) {
         DWORD n = sizeof dir; wchar_t d[MAX_PATH]; n = sizeof d; if (!RegQueryValueExW(k0, L"InstallLocation", 0, 0, (BYTE *)d, &n) && d[0]) wcscpy(dir, d); RegCloseKey(k0); }
     WNDCLASSW wc = { 0, wp, 0, 0, h, LoadIconW(h, MAKEINTRESOURCEW(1)), LoadCursorW(0, IDC_ARROW), GetSysColorBrush(COLOR_WINDOW), 0, L"DiktSetup" }; RegisterClassW(&wc);
-    RECT r = { 0, 0, S(560), S(400) }; DWORD st = WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX; AdjustWindowRect(&r, st, 0);
+    RECT r = { 0, 0, S(560), S(440) }; DWORD st = WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX; AdjustWindowRect(&r, st, 0);
     int W = r.right - r.left, H = r.bottom - r.top;
     win = CreateWindowExW(WS_EX_CONTROLPARENT, L"DiktSetup", L"Установка: " NAME, st, (GetSystemMetrics(SM_CXSCREEN) - W) / 2, (GetSystemMetrics(SM_CYSCREEN) - H) / 2, W, H, 0, 0, h, 0);
     /* страница 1 */
     add(0, L"STATIC", L"Куда установить", 0, 24, 104, 300, 20, -1, 0);
     add(0, L"EDIT", dir, WS_BORDER | ES_AUTOHSCROLL | ES_READONLY, 24, 128, 404, 26, ID_DIR, 0);
     add(0, L"BUTTON", L"Изменить…", WS_TABSTOP, 436, 127, 100, 28, ID_BROWSE, 0);
-    add(0, L"BUTTON", L"Запускать вместе с Windows", BS_AUTOCHECKBOX | WS_TABSTOP, 24, 174, 500, 24, ID_AUTO, 0);
-    add(0, L"BUTTON", L"Ярлык в меню «Пуск»", BS_AUTOCHECKBOX | WS_TABSTOP, 24, 202, 500, 24, ID_START, 0);
-    add(0, L"BUTTON", L"Ярлык на рабочем столе", BS_AUTOCHECKBOX | WS_TABSTOP, 24, 230, 500, 24, ID_DESK, 0);
-    add(0, L"STATIC", L"Нужно около 160 МБ. Права администратора не нужны. Удалить можно в «Параметры → Приложения».", 0, 24, 272, 512, 44, ID_NOTE, 0);
-    add(0, L"BUTTON", L"Установить", BS_DEFPUSHBUTTON | WS_TABSTOP, 320, 344, 120, 34, ID_INST, 0);
-    add(0, L"BUTTON", L"Отмена", WS_TABSTOP, 448, 344, 88, 34, IDCANCEL, 0);
+    add(0, L"STATIC", L"Где хранить модели распознавания (0,2–2 ГБ каждая)", 0, 24, 166, 512, 20, -1, 0);
+    add(0, L"EDIT", mdir, WS_BORDER | ES_AUTOHSCROLL | ES_READONLY, 24, 190, 404, 26, ID_MDIR, 0);
+    add(0, L"BUTTON", L"Изменить…", WS_TABSTOP, 436, 189, 100, 28, ID_MBROWSE, 0);
+    add(0, L"BUTTON", L"Запускать вместе с Windows", BS_AUTOCHECKBOX | WS_TABSTOP, 24, 236, 500, 24, ID_AUTO, 0);
+    add(0, L"BUTTON", L"Ярлык в меню «Пуск»", BS_AUTOCHECKBOX | WS_TABSTOP, 24, 264, 500, 24, ID_START, 0);
+    add(0, L"BUTTON", L"Ярлык на рабочем столе", BS_AUTOCHECKBOX | WS_TABSTOP, 24, 292, 500, 24, ID_DESK, 0);
+    add(0, L"STATIC", L"Нужно около 160 МБ. Права администратора не нужны. Удалить можно в «Параметры → Приложения».", 0, 24, 330, 512, 44, ID_NOTE, 0);
+    add(0, L"BUTTON", L"Установить", BS_DEFPUSHBUTTON | WS_TABSTOP, 320, 384, 120, 34, ID_INST, 0);
+    add(0, L"BUTTON", L"Отмена", WS_TABSTOP, 448, 384, 88, 34, IDCANCEL, 0);
     CheckDlgButton(win, ID_AUTO, 1); CheckDlgButton(win, ID_START, 1);
     /* страница 2 */
     stat = add(1, L"STATIC", L"Устанавливаю… Это несколько секунд.", 0, 24, 140, 512, 24, -1, fBig);
@@ -167,10 +180,10 @@ int WINAPI wWinMain(HINSTANCE h, HINSTANCE p, LPWSTR c, int s) {
     /* страница 3 */
     add(2, L"STATIC", L"Всё готово.\n\nВключай диктовку сочетанием Alt + Ё (клавиша Ё под Esc, слева от 1), говори, и текст появится там, где стоит курсор. Если так неудобно, сразу смени сочетание в настройках. "
         L"Значок с микрофоном живёт возле часов: там настройки, другая горячая клавиша и онлайн-сервисы.\n\n"
-        L"Совет: в настройках, на вкладке «Распознавание», выбери качество «Лучшее: GigaAM v3». Она скачается один раз (163 МБ), сама расставит знаки и будет понимать тебя намного лучше, без интернета.",
-        0, 24, 100, 512, 200, -1, 0);
-    add(2, L"BUTTON", L"Запустить Аудиоклавиатуру", BS_AUTOCHECKBOX | WS_TABSTOP, 24, 306, 300, 24, ID_RUN, 0); CheckDlgButton(win, ID_RUN, 1);
-    add(2, L"BUTTON", L"Готово", BS_DEFPUSHBUTTON | WS_TABSTOP, 416, 344, 120, 34, ID_DONE, 0);
+        L"Совет: в настройках, на вкладке «Распознавание», выбери качество «Лучшее: GigaAM v4». Она скачается один раз (167 МБ), сама расставит знаки и будет понимать тебя намного лучше, без интернета.",
+        0, 24, 100, 512, 220, -1, 0);
+    add(2, L"BUTTON", L"Запустить Аудиоклавиатуру", BS_AUTOCHECKBOX | WS_TABSTOP, 24, 346, 300, 24, ID_RUN, 0); CheckDlgButton(win, ID_RUN, 1);
+    add(2, L"BUTTON", L"Готово", BS_DEFPUSHBUTTON | WS_TABSTOP, 416, 384, 120, 34, ID_DONE, 0);
     show_page(0); ShowWindow(win, SW_SHOW); SetFocus(GetDlgItem(win, ID_INST));
     MSG msg; while (GetMessageW(&msg, 0, 0, 0)) { if (IsDialogMessageW(win, &msg)) continue; TranslateMessage(&msg); DispatchMessageW(&msg); }
     return 0;

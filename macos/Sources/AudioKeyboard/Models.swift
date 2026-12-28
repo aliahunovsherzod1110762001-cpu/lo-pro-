@@ -26,11 +26,11 @@ let MODELS: [ModelInfo] = [
               about: "Быстрая модель для узбекского, без интернета. Пишет слабо: лучше скачай GigaAM Uzbek."),
     ModelInfo(lang: 0, tier: 9, kind: .ctc, dir: "sherpa-onnx-nemo-ctc-giga-am-v2-russian-2025-04-19", url: SO + "sherpa-onnx-nemo-ctc-giga-am-v2-russian-2025-04-19.tar.bz2",
               size: "170 МБ", name: "Очень хорошее: GigaAM v2 (170 МБ)",
-              about: "GigaAM v2 от Сбера: очень хорошо распознаёт русский без интернета. Знаки ставь голосом. Ещё лучше — GigaAM v3."),
+              about: "GigaAM v2 от Сбера: очень хорошо распознаёт русский без интернета. Знаки ставь голосом. Ещё лучше — GigaAM v4."),
     ModelInfo(lang: 1, tier: 1, kind: .vosk, dir: "vosk-model-en-us-0.22-lgraph", url: AC + "vosk-model-en-us-0.22-lgraph.zip", size: "128 МБ", name: "Точное: Vosk (128 МБ)",
               about: "Точная модель Vosk для английского. Без интернета."),
     ModelInfo(lang: 1, tier: 2, kind: .ctc, dir: "sherpa-onnx-nemo-parakeet_tdt_ctc_110m-en-36000-int8", url: SO + "sherpa-onnx-nemo-parakeet_tdt_ctc_110m-en-36000-int8.tar.bz2",
-              size: "105 МБ", name: "Лучшее: Parakeet (105 МБ) — советую", rich: true,
+              size: "105 МБ", name: "Очень хорошее: Parakeet (105 МБ)", rich: true,
               about: "Parakeet от NVIDIA: лучшее распознавание английского без интернета, сам ставит знаки и заглавные."),
     ModelInfo(lang: 3, tier: 0, kind: .vosk, dir: "vosk-model-small-kz-0.15", url: AC + "vosk-model-small-kz-0.15.zip", size: "42 МБ", name: "Быстрое: Vosk (42 МБ)",
               about: "Быстрая модель для казахского. Без интернета."),
@@ -41,17 +41,27 @@ let MODELS: [ModelInfo] = [
               about: "GigaAM Uzbek: лучшее открытое распознавание узбекского, сама ставит знаки. Можно только для личного и некоммерческого использования (лицензия автора модели)."),
     ModelInfo(lang: 3, tier: 1, kind: .vosk, dir: "vosk-model-kz-0.15", url: AC + "vosk-model-kz-0.15.zip", size: "378 МБ", name: "Точное: Vosk (378 МБ) — советую",
               about: "Точная модель Vosk для казахского. Без интернета, около 1 ГБ памяти во время диктовки."),
-    ModelInfo(lang: 0, tier: 3, kind: .ctc, dir: "sherpa-onnx-nemo-ctc-punct-giga-am-v3-russian-2025-12-16",
+    ModelInfo(lang: 0, tier: 8, kind: .ctc, dir: "sherpa-onnx-nemo-ctc-punct-giga-am-v3-russian-2025-12-16",
               url: SO + "sherpa-onnx-nemo-ctc-punct-giga-am-v3-russian-2025-12-16.tar.bz2", size: "163 МБ",
-              name: "Лучшее: GigaAM v3, знаки ставит сама (163 МБ)", rich: true,
-              about: "GigaAM v3 от Сбера: лучшее распознавание русского без интернета. Сама ставит запятые, точки, заглавные и пишет числа цифрами: просто говори, произносить «запятая» не нужно. Если привык ставить знаки голосом, выбери «Очень хорошее»."),
+              name: "GigaAM v3, знаки ставит сама (163 МБ)", rich: true,
+              about: "GigaAM v3 со знаками: работает, пока не скачана GigaAM v4. Скачай v4 — она точнее и быстрее."),
     ModelInfo(lang: 0, tier: 2, kind: .ctc, dir: "sherpa-onnx-nemo-ctc-giga-am-v3-russian-2025-12-16",
               url: SO + "sherpa-onnx-nemo-ctc-giga-am-v3-russian-2025-12-16.tar.bz2", size: "163 МБ",
               name: "Очень хорошее: GigaAM v3, знаки голосом (163 МБ)",
               about: "GigaAM v3 от Сбера: отлично распознаёт русский без интернета. Знаки ставь голосом: «запятая», «точка», «новая строка»."),
+    ModelInfo(lang: 0, tier: 3, kind: .tdt, dir: "sherpa-onnx-nemo-transducer-punct-giga-am-v4-ru-en-2026-11-28",
+              url: SO + "sherpa-onnx-nemo-transducer-punct-giga-am-v4-ru-en-2026-11-28.tar.bz2", size: "167 МБ",
+              name: "Лучшее: GigaAM v4, знаки ставит сама (167 МБ)", rich: true,
+              about: "GigaAM v4 от Сбера (ноябрь 2026): лучшее распознавание русского без интернета, точнее и быстрее v3. Сама ставит запятые, точки, заглавные и пишет числа цифрами. Знаки голосом («запятая», «новая строка») тоже работают. Понимает и английский."),
+    ModelInfo(lang: 1, tier: 3, kind: .tdt, dir: "sherpa-onnx-nemo-transducer-punct-giga-am-v4-ru-en-2026-11-28",
+              url: SO + "sherpa-onnx-nemo-transducer-punct-giga-am-v4-ru-en-2026-11-28.tar.bz2", size: "167 МБ",
+              name: "Лучшее: GigaAM v4 (167 МБ) — советую", rich: true,
+              about: "GigaAM v4 от Сбера (ноябрь 2026): лучшее распознавание английского без интернета, сама ставит знаки и заглавные. Та же модель понимает и русский."),
 ]
 let M_GIGA2 = 4      // GigaAM v2 больше не предлагаем, но если уже скачана, работает, пока не скачана v3
 let M_GIGA3 = 11
+let M_GIGA3P = 10    // GigaAM v3 со знаками: работает вместо v4, пока та не скачана
+let M_GIGA4 = 12
 
 func modelFind(_ lang: Int, _ tier: Int) -> Int? { MODELS.firstIndex { $0.lang == lang && $0.tier == tier } }
 func modelsFor(_ lang: Int) -> [Int] { MODELS.indices.filter { MODELS[$0].lang == lang && MODELS[$0].tier <= 3 }.sorted { MODELS[$0].tier < MODELS[$1].tier } }
@@ -59,12 +69,20 @@ func modelsFor(_ lang: Int) -> [Int] { MODELS.indices.filter { MODELS[$0].lang =
 func modelDir(_ i: Int) -> URL {
     if i == 0, let b = Bundle.main.resourceURL?.appendingPathComponent("model-small", isDirectory: true),
        FileManager.default.fileExists(atPath: b.appendingPathComponent("am/final.mdl").path) { return b }
-    return Paths.models.appendingPathComponent(MODELS[i].dir, isDirectory: true)
+    let d = Paths.models.appendingPathComponent(MODELS[i].dir, isDirectory: true)
+    if !modelFilesIn(i, d) {   // уже скачанная в прежнюю папку тоже годится
+        let o = Paths.defaultModels.appendingPathComponent(MODELS[i].dir, isDirectory: true)
+        if modelFilesIn(i, o) { return o }
+    }
+    return d
+}
+func modelFilesIn(_ i: Int, _ d: URL) -> Bool {
+    let f = MODELS[i].kind == .vosk ? "am/final.mdl" : MODELS[i].kind == .tdt ? "encoder.int8.onnx" : "model.int8.onnx"
+    return FileManager.default.fileExists(atPath: d.appendingPathComponent(f).path)
 }
 func modelOK(_ i: Int?) -> Bool {
     guard let i = i, MODELS.indices.contains(i) else { return false }
-    let f = MODELS[i].kind == .vosk ? "am/final.mdl" : MODELS[i].kind == .tdt ? "encoder.int8.onnx" : "model.int8.onnx"
-    return FileManager.default.fileExists(atPath: modelDir(i).appendingPathComponent(f).path)
+    return modelFilesIn(i, modelDir(i))
 }
 func curModel(lang: Int, q: [Int]) -> Int { modelFind(lang, q[lang]) ?? modelFind(lang, 0) ?? 0 }
 func bestModel(_ lang: Int) -> Int? { for t in stride(from: 3, to: 0, by: -1) { if let i = modelFind(lang, t) { return i } }; return nil }
@@ -202,3 +220,39 @@ final class Downloader: ObservableObject {
 }
 
 extension Notification.Name { static let modelsChanged = Notification.Name("modelsChanged") }
+
+/// Своя папка для моделей: выбрать, выгрузить модели из памяти и по желанию перенести уже скачанные.
+enum ModelsFolder {
+    static func choose() {
+        if Downloader.s.active != nil { alert("Сейчас скачивается модель. Дождись конца или отмени скачивание."); return }
+        if Recognizer.s.want { alert("Сначала закончи диктовку."); return }
+        let p = NSOpenPanel(); p.canChooseFiles = false; p.canChooseDirectories = true; p.canCreateDirectories = true
+        p.allowsMultipleSelection = false; p.prompt = "Выбрать"; p.message = "Где хранить модели распознавания? Каждая занимает 0,2–2 ГБ."
+        p.directoryURL = Paths.models
+        guard p.runModal() == .OK, let nw = p.url?.standardizedFileURL else { return }
+        let old = Paths.models.standardizedFileURL, fm = FileManager.default
+        if nw.path == old.path { return }
+        guard fm.isWritableFile(atPath: nw.path) else { alert("В эту папку нельзя записывать. Выбери другую."); return }
+        var have: [String] = []
+        for (i, m) in MODELS.enumerated() where i > 0 && !have.contains(m.dir) && modelFilesIn(i, old.appendingPathComponent(m.dir)) { have.append(m.dir) }
+        var move = false
+        if !have.isEmpty {
+            let a = NSAlert(); a.messageText = "Перенести уже скачанные модели (\(have.count)) в новую папку?"
+            a.informativeText = "Если нет, их придётся скачать заново."
+            a.addButton(withTitle: "Перенести"); a.addButton(withTitle: "Не переносить"); a.addButton(withTitle: "Отмена")
+            let r = a.runModal(); if r == .alertThirdButtonReturn { return }; move = r == .alertFirstButtonReturn
+        }
+        if move {
+            Recognizer.s.dropModels()
+            for d in have {
+                let to = nw.appendingPathComponent(d)
+                if fm.fileExists(atPath: to.path) { continue }
+                do { try fm.moveItem(at: old.appendingPathComponent(d), to: to) }
+                catch { alert("Перенести не получилось (\(error.localizedDescription)). Папка не изменена."); return }
+            }
+        }
+        UserDefaults.standard.set(nw.path == Paths.defaultModels.standardizedFileURL.path ? "" : nw.path, forKey: "modelsDir")
+        NotificationCenter.default.post(name: .modelsChanged, object: nil)
+    }
+    private static func alert(_ s: String) { let a = NSAlert(); a.messageText = s; a.runModal() }
+}

@@ -140,6 +140,15 @@ struct RecTab: View {
             }
             if c.engine == 0 { offline } else { onlineFields(info) }
             Spacer()
+            Divider()
+            HStack(alignment: .center, spacing: 10) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Папка для моделей")
+                    Text(Paths.models.path).font(.caption).foregroundColor(.secondary).lineLimit(1).truncationMode(.middle)
+                }
+                Spacer()
+                Button("Изменить…") { ModelsFolder.choose(); model.tick += 1 }
+            }.id(model.tick)
         }
         .padding(12)
         .onAppear { key = c.engine > 0 ? Keychain.get("key\(c.engine)") : "" }
@@ -175,6 +184,7 @@ struct RecTab: View {
         if ok { return MODELS[i].about }
         var s = "Эту модель (\(MODELS[i].size)) нужно скачать один раз."
         if i == M_GIGA3 && modelOK(M_GIGA2) { s += " Пока работает GigaAM v2, она уже скачана." }
+        else if i == M_GIGA4 && modelOK(M_GIGA3P) { s += " Пока работает GigaAM v3, она уже скачана." }
         else if MODELS[i].tier > 0 && modelOK(modelFind(c.lang, 0)) { s += " Пока будет работать быстрая." }
         return s + " Если не скачивается: «Ссылка» откроет её в браузере, потом нажми «Из файла…».\n\n" + MODELS[i].about
     }

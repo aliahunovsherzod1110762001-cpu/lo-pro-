@@ -223,7 +223,7 @@ int tx_process(const wchar_t *raw,wchar_t *out,int cap,TxState *st,const TxOpt *
                 for(int j=0;j<m+drop;j++)tok_free(&t[i+j]); t[i].k=P0[p].k; t[i].s=dup(P0[p].s,-1); t[i].orig=NULL; t[i].first=0;
                 // и знак перед ним: «привет, запятая» → «привет,»
                 memmove(t+i+1,t+i+m+drop,(n-i-m-drop)*sizeof(Tok)); n-=m+drop-1;
-                if(pk&&i>0&&t[i-1].first==2&&(t[i-1].k==T_END||t[i-1].k==T_CLOSE)){ tok_free(&t[i-1]); memmove(t+i-1,t+i,(n-i)*sizeof(Tok)); n--; i--; }
+                if(pk&&i>0&&t[i-1].first==2&&(t[i-1].k==T_END||t[i-1].k==T_CLOSE||t[i-1].k==T_DASH)){ tok_free(&t[i-1]); memmove(t+i-1,t+i,(n-i)*sizeof(Tok)); n--; i--; }
                 break; }
         }
     }

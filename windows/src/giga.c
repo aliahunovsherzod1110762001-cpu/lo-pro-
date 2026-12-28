@@ -1,7 +1,7 @@
 // GigaAM (Сбер, MIT): лучшая открытая модель для русской речи. Работает через sherpa-onnx без интернета.
 #include <windows.h>
 #include <stdio.h>
-#include "sherpa-onnx/c-api/c-api.h"
+#include "sherpa/sherpa-onnx/c-api/c-api.h"
 #include "giga.h"
 
 static __typeof__(&SherpaOnnxCreateOfflineRecognizer) pCreate;
@@ -27,7 +27,9 @@ static void short_ansi(const wchar_t *p, char *out, int n) { wchar_t s[MAX_PATH]
 void *giga_open(const wchar_t *dir, int threads, int tdt) {
     char model[MAX_PATH * 2], tokens[MAX_PATH * 2], dec[MAX_PATH * 2], joi[MAX_PATH * 2]; wchar_t p[MAX_PATH];
     swprintf(p, MAX_PATH, tdt ? L"%ls\\encoder.int8.onnx" : L"%ls\\model.int8.onnx", dir); short_ansi(p, model, sizeof model);
-    swprintf(p, MAX_PATH, L"%ls\\decoder.int8.onnx", dir); short_ansi(p, dec, sizeof dec); swprintf(p, MAX_PATH, L"%ls\\joiner.int8.onnx", dir); short_ansi(p, joi, sizeof joi);
+    // у Parakeet части сжаты (*.int8.onnx), у GigaAM v4 — нет
+    swprintf(p, MAX_PATH, L"%ls\\decoder.int8.onnx", dir); if (GetFileAttributesW(p) == INVALID_FILE_ATTRIBUTES) swprintf(p, MAX_PATH, L"%ls\\decoder.onnx", dir); short_ansi(p, dec, sizeof dec);
+    swprintf(p, MAX_PATH, L"%ls\\joiner.int8.onnx", dir); if (GetFileAttributesW(p) == INVALID_FILE_ATTRIBUTES) swprintf(p, MAX_PATH, L"%ls\\joiner.onnx", dir); short_ansi(p, joi, sizeof joi);
     swprintf(p, MAX_PATH, L"%ls\\tokens.txt", dir); short_ansi(p, tokens, sizeof tokens);
     SherpaOnnxOfflineRecognizerConfig c; memset(&c, 0, sizeof c);
     c.feat_config.sample_rate = 16000; c.feat_config.feature_dim = 80;
