@@ -20,7 +20,7 @@
 
 #define APPNAME L"Lo Pro Аудиоклавиатура"
 #define SHORTNAME L"Аудиоклавиатура"
-#define VERSION L"1.5"
+#define VERSION L"1.6"
 #define WM_PARTIAL (WM_APP+1)
 #define WM_FINAL   (WM_APP+2)
 #define WM_STATE   (WM_APP+3)
@@ -47,6 +47,7 @@ static const int STOPS[] = { 3, 5, 10, 0 };
 static const int UNLOADS[] = { 5, 10, 30, 0 };
 static const wchar_t *LANGS[] = { L"Русский", L"English", L"O‘zbekcha", L"Қазақша" };
 static wchar_t dirExe[MAX_PATH], dirData[MAX_PATH], dirLocal[MAX_PATH], iniPath[MAX_PATH], dictPath[MAX_PATH];
+static wchar_t modelsDir[MAX_PATH];   /* своя папка для моделей; пусто — %LOCALAPPDATA%\\Diktovka\\models */
 
 static int ini_get(const wchar_t *k, int d) { return GetPrivateProfileIntW(L"main", k, d, iniPath); }
 static void ini_set(const wchar_t *k, int v) { wchar_t b[16]; swprintf(b, 16, L"%d", v); WritePrivateProfileStringW(L"main", k, b, iniPath); }
@@ -72,6 +73,7 @@ static void cfg_load(void) {
     for (int e = 1; e < ONLINE_N; e++) { wchar_t k[16], h[1200]; swprintf(k, 16, L"key%d", e); ini_gets(k, h, 1200); key_decrypt(h, keys[e], 300);
         swprintf(k, 16, L"modelName%d", e); ini_gets(k, models[e], 96); }
     ini_gets(L"region", region, 64); ini_gets(L"server", srvUrl, 512);
+    ini_gets(L"modelsDir", modelsDir, MAX_PATH); { size_t L = wcslen(modelsDir); while (L > 3 && modelsDir[L - 1] == L'\\') modelsDir[--L] = 0; }
 }
 static void cfg_save(void) {
     ini_set(L"hotMod", cfg.hotMod); ini_set(L"hotVk", cfg.hotVk); ini_set(L"fixMod", cfg.fixMod); ini_set(L"fixVk", cfg.fixVk);
@@ -238,29 +240,38 @@ static const ModelInfo MODELS[] = {
     { 2, 0, MK_VOSK, L"vosk-model-small-uz-0.22", AC L"vosk-model-small-uz-0.22.zip", L"49 МБ", L"Быстрое: Vosk (49 МБ)" },
     { 0, 9, MK_CTC, L"sherpa-onnx-nemo-ctc-giga-am-v2-russian-2025-04-19", SO L"sherpa-onnx-nemo-ctc-giga-am-v2-russian-2025-04-19.tar.bz2", L"170 МБ", L"Очень хорошее: GigaAM v2 (170 МБ)" },
     { 1, 1, MK_VOSK, L"vosk-model-en-us-0.22-lgraph", AC L"vosk-model-en-us-0.22-lgraph.zip", L"128 МБ", L"Точное: Vosk (128 МБ)" },
-    { 1, 2, MK_CTC, L"sherpa-onnx-nemo-parakeet_tdt_ctc_110m-en-36000-int8", SO L"sherpa-onnx-nemo-parakeet_tdt_ctc_110m-en-36000-int8.tar.bz2", L"105 МБ", L"Лучшее: Parakeet (105 МБ) — советую", 1 },
+    { 1, 2, MK_CTC, L"sherpa-onnx-nemo-parakeet_tdt_ctc_110m-en-36000-int8", SO L"sherpa-onnx-nemo-parakeet_tdt_ctc_110m-en-36000-int8.tar.bz2", L"105 МБ", L"Очень хорошее: Parakeet (105 МБ)", 1 },
     { 3, 0, MK_VOSK, L"vosk-model-small-kz-0.15", AC L"vosk-model-small-kz-0.15.zip", L"42 МБ", L"Быстрое: Vosk (42 МБ)" },
     { 2, 2, MK_CTC, L"sherpa-onnx-gigaam-uzbek-600m", L"https://huggingface.co/Alex13/sherpa-onnx-gigaam-uzbek-600m/resolve/b53434a0b06418831dbc1cec73d6b851054f593d/",
       L"590 МБ", L"Лучшее: GigaAM Uzbek (590 МБ)", 1, L"model.int8.onnx|tokens.txt", L"https://huggingface.co/Alex13/sherpa-onnx-gigaam-uzbek-600m/tree/main" },
     { 3, 1, MK_VOSK, L"vosk-model-kz-0.15", AC L"vosk-model-kz-0.15.zip", L"378 МБ", L"Точное: Vosk (378 МБ) — советую" },
-    { 0, 3, MK_CTC, L"sherpa-onnx-nemo-ctc-punct-giga-am-v3-russian-2025-12-16", SO L"sherpa-onnx-nemo-ctc-punct-giga-am-v3-russian-2025-12-16.tar.bz2", L"163 МБ",
-      L"Лучшее: GigaAM v3, знаки ставит сама (163 МБ)", 1 },
+    { 0, 8, MK_CTC, L"sherpa-onnx-nemo-ctc-punct-giga-am-v3-russian-2025-12-16", SO L"sherpa-onnx-nemo-ctc-punct-giga-am-v3-russian-2025-12-16.tar.bz2", L"163 МБ",
+      L"GigaAM v3, знаки ставит сама (163 МБ)", 1 },
     { 0, 2, MK_CTC, L"sherpa-onnx-nemo-ctc-giga-am-v3-russian-2025-12-16", SO L"sherpa-onnx-nemo-ctc-giga-am-v3-russian-2025-12-16.tar.bz2", L"163 МБ",
       L"Очень хорошее: GigaAM v3, знаки голосом (163 МБ)" },
+    { 0, 3, MK_TDT, L"sherpa-onnx-nemo-transducer-punct-giga-am-v4-ru-en-2026-11-28", SO L"sherpa-onnx-nemo-transducer-punct-giga-am-v4-ru-en-2026-11-28.tar.bz2", L"167 МБ",
+      L"Лучшее: GigaAM v4, знаки ставит сама (167 МБ)", 1 },
+    { 1, 3, MK_TDT, L"sherpa-onnx-nemo-transducer-punct-giga-am-v4-ru-en-2026-11-28", SO L"sherpa-onnx-nemo-transducer-punct-giga-am-v4-ru-en-2026-11-28.tar.bz2", L"167 МБ",
+      L"Лучшее: GigaAM v4 (167 МБ) — советую", 1 },
 };
 #define M_GIGA2 4    /* GigaAM v2: больше не предлагаем, но если уже скачана, работает вместо v3 без знаков, пока та не скачана */
 #define M_GIGA3 11
+#define M_GIGA3P 10   /* GigaAM v3 со знаками: работает вместо v4, пока та не скачана */
+#define M_GIGA4 12
 #define NMODELS (int)(sizeof MODELS / sizeof *MODELS)
+static void models_root(wchar_t *out) { if (modelsDir[0]) wcscpy(out, modelsDir); else swprintf(out, MAX_PATH, L"%ls\\models", dirLocal); }
+static int model_files_in(int i, const wchar_t *d) {
+    wchar_t f[MAX_PATH]; swprintf(f, MAX_PATH, MODELS[i].kind == MK_CTC ? L"%ls\\model.int8.onnx" : MODELS[i].kind == MK_TDT ? L"%ls\\encoder.int8.onnx" : L"%ls\\am\\final.mdl", d);
+    return GetFileAttributesW(f) != INVALID_FILE_ATTRIBUTES;
+}
 static void model_dir(int i, wchar_t *out) {
     if (i == 0) { swprintf(out, MAX_PATH, L"%ls\\model-small", dirExe); wchar_t f[MAX_PATH]; swprintf(f, MAX_PATH, L"%ls\\am\\final.mdl", out);
         if (GetFileAttributesW(f) != INVALID_FILE_ATTRIBUTES) return; }
-    swprintf(out, MAX_PATH, L"%ls\\models\\%ls", dirLocal, MODELS[i].dir);
+    wchar_t r[MAX_PATH]; models_root(r); swprintf(out, MAX_PATH, L"%ls\\%ls", r, MODELS[i].dir);
+    if (modelsDir[0] && !model_files_in(i, out)) {   // уже скачанная в прежнюю папку тоже годится
+        wchar_t o[MAX_PATH]; swprintf(o, MAX_PATH, L"%ls\\models\\%ls", dirLocal, MODELS[i].dir); if (model_files_in(i, o)) wcscpy(out, o); }
 }
-static int model_ok(int i) {
-    if (i < 0) return 0; wchar_t d[MAX_PATH], f[MAX_PATH]; model_dir(i, d);
-    swprintf(f, MAX_PATH, MODELS[i].kind == MK_CTC ? L"%ls\\model.int8.onnx" : MODELS[i].kind == MK_TDT ? L"%ls\\encoder.int8.onnx" : L"%ls\\am\\final.mdl", d);
-    return GetFileAttributesW(f) != INVALID_FILE_ATTRIBUTES;
-}
+static int model_ok(int i) { if (i < 0) return 0; wchar_t d[MAX_PATH]; model_dir(i, d); return model_files_in(i, d); }
 static int model_find(int lang, int tier) { for (int i = 0; i < NMODELS; i++) if (MODELS[i].lang == lang && MODELS[i].tier == tier) return i; return -1; }
 static int model_for_lang(int lang, int q) { int i = model_find(lang, q); return i < 0 ? model_find(lang, 0) : i; }
 static int cur_model(void) { return model_for_lang(cfg.lang, cfg.q[cfg.lang]); }
@@ -325,10 +336,13 @@ static void job_add(short *pcm, int n, wchar_t *fallback, int engine) {
     InterlockedIncrement(&pending); SetEvent(evJob);
 }
 static void *giga; static DWORD gigaUse; static int gigaIdx = -1;
+static volatile LONG dropModels;   /* просьба выгрузить модели: их папку переносят */
 static DWORD WINAPI online_worker(void *u) {
     (void)u; SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
     for (;;) {
-        if (WaitForSingleObject(evJob, 60000) == WAIT_TIMEOUT) {   // GigaAM выгружаем из памяти, если долго не нужен
+        DWORD wr = WaitForSingleObject(evJob, 60000);
+        if (dropModels && giga) { giga_close(giga); giga = NULL; gigaIdx = -1; }
+        if (wr == WAIT_TIMEOUT) {   // GigaAM выгружаем из памяти, если долго не нужен
             int mins = UNLOADS[cfg.unload]; DWORD lim = unloadTestSec ? (DWORD)unloadTestSec * 1000 : (DWORD)mins * 60000; if (giga && mins && GetTickCount() - gigaUse > lim) { giga_close(giga); giga = NULL; if (!model) mem_trim(); }
             continue; }
         for (;;) {
@@ -364,7 +378,7 @@ static void listen_session(void) {
     HWAVEIN wi = 0; static WAVEHDR h[NBUF]; static char data[NBUF][BUFB]; HANDLE ev = CreateEventW(0, 0, 0, 0);
     static short ph[PHMAX]; int phn = 0;
     int online = cfg.engine > 0, jobEngine = cfg.engine, fast = model_find(cfg.lang, 0), want = cur_model();
-    if (!model_ok(want)) want = want == M_GIGA3 && model_ok(M_GIGA2) ? M_GIGA2 : fast;   // выбранная ещё не скачана: пока GigaAM v2 или быстрая
+    if (!model_ok(want)) want = want == M_GIGA3 && model_ok(M_GIGA2) ? M_GIGA2 : want == M_GIGA4 && model_ok(M_GIGA3P) ? M_GIGA3P : fast;   // выбранная ещё не скачана: пока GigaAM v2 или быстрая
     if (online) want = model_ok(fast) ? fast : 0;                           // онлайн: Vosk только слушает, где кончаются фразы
     else if (MODELS[want].kind != MK_VOSK) {                                // GigaAM / Parakeet пишут фразы, Vosk слушает паузы
         if (giga_lib(dirExe)) { online = 1; jobEngine = -1; jobModel = want; } want = model_ok(fast) ? fast : 0; }
@@ -440,6 +454,7 @@ static DWORD WINAPI engine(void *u) {
     for (;;) {
         static int trimmed;
         WaitForSingleObject(evWake, unloadTestSec ? 1000 : 60000);
+        if (dropModels && model && !wantListen) { vModelFree(model); model = 0; modelIdx = -1; }
         if (wantListen) { engineBusy = 1; trimmed = 0; listen_session(); engineBusy = 0; continue; }
         int mins = UNLOADS[cfg.unload]; if (modelIdx == 1 && mins && mins < 30) mins = 30;   // большую модель грузить долго
         DWORD lim = unloadTestSec ? (DWORD)unloadTestSec * 1000 : (DWORD)mins * 60000;
@@ -701,7 +716,7 @@ static void dl_log(const wchar_t *f, ...) {
 static void unpack_prog(int p) { PostMessageW(hMain, WM_DLPROG, 101, p); }
 static int dl_http(const wchar_t *src, const wchar_t *part) {   // докачивает, если файл уже частично есть
     HANDLE f = CreateFileW(part, GENERIC_WRITE, 0, 0, OPEN_ALWAYS, 0, 0);
-    if (f == INVALID_HANDLE_VALUE) { swprintf(dlErr, 400, L"Не получилось создать файл в %ls (ошибка %lu).", dirLocal, GetLastError()); return 0; }
+    if (f == INVALID_HANDLE_VALUE) { wchar_t r[MAX_PATH]; models_root(r); swprintf(dlErr, 400, L"Не получилось создать файл в %ls (ошибка %lu).", r, GetLastError()); return 0; }
     LARGE_INTEGER have = { 0 }; GetFileSizeEx(f, &have);
     HINTERNET net = InternetOpenW(L"Diktovka/1.1", INTERNET_OPEN_TYPE_PRECONFIG, 0, 0, 0), url = 0; int ok = 0;
     DWORD to = 30000; if (net) { InternetSetOptionW(net, INTERNET_OPTION_RECEIVE_TIMEOUT, &to, 4); InternetSetOptionW(net, INTERNET_OPTION_CONNECT_TIMEOUT, &to, 4); }
@@ -721,7 +736,7 @@ static int dl_http(const wchar_t *src, const wchar_t *part) {   // докачи�
     else { swprintf(dlErr, 400, L"Сервер ответил ошибкой %lu. Попробуй позже или скачай файл в браузере кнопкой «Ссылка».", st); goto out; }
     { static char b[1 << 16]; DWORD r, w, tick = 0; BOOL rd;
       while (!dlCancel && (rd = InternetReadFile(url, b, sizeof b, &r)) && r) {
-          if (!WriteFile(f, b, r, &w, 0) || w != r) { wcscpy(dlErr, L"Не хватило места на диске C."); goto out; }
+          if (!WriteFile(f, b, r, &w, 0) || w != r) { wcscpy(dlErr, L"Не хватило места на диске с моделями."); goto out; }
           got += r; if (GetTickCount() - tick > 400) { tick = GetTickCount(); PostMessageW(hMain, WM_DLPROG, total ? (WPARAM)(got * 100 / total) : 0, (LPARAM)(got >> 20)); } }
       if (dlCancel) goto out;
       if (total && got < total) { swprintf(dlErr, 400, L"Связь оборвалась на %lld МБ из %lld. Нажми «Ещё раз»: докачаю с того же места.", got >> 20, total >> 20); goto out; }
@@ -731,7 +746,7 @@ out:
 }
 static DWORD WINAPI download(void *u) {
     int i = (int)(INT_PTR)u; wchar_t md[MAX_PATH], part[MAX_PATH], src[MAX_PATH]; dlErr[0] = 0;
-    swprintf(md, MAX_PATH, L"%ls\\models", dirLocal); CreateDirectoryW(dirLocal, 0); CreateDirectoryW(md, 0);
+    models_root(md); SHCreateDirectoryExW(0, md, 0);
     int bz = wcsstr(MODELS[i].url, L".tar.bz2") != NULL, ok, fromFile = dlFile[0] != 0;
     swprintf(part, MAX_PATH, L"%ls\\%ls.%ls.part", md, MODELS[i].dir, bz ? L"tar.bz2" : L"zip");
     if (MODELS[i].files) {   // модель из отдельных файлов: качаем каждый прямо в папку модели
@@ -754,7 +769,7 @@ static DWORD WINAPI download(void *u) {
     else { ok = dl_http(MODELS[i].url, part); wcscpy(src, part); }
     if (ok) {
         PostMessageW(hMain, WM_DLPROG, 101, 0);
-        if (bz) { ok = untar_bz2(src, md, &dlCancel, unpack_prog); if (!ok && !dlCancel) wcscpy(dlErr, L"Не получилось распаковать: файл повреждён или на диске C мало места. Нажми «Ещё раз»."); }
+        if (bz) { ok = untar_bz2(src, md, &dlCancel, unpack_prog); if (!ok && !dlCancel) wcscpy(dlErr, L"Не получилось распаковать: файл повреждён или на диске мало места. Нажми «Ещё раз»."); }
         else {
             FILE *zf = _wfopen(src, L"rb"); mz_zip_archive z; memset(&z, 0, sizeof z); ok = 0;
             if (zf) { _fseeki64(zf, 0, SEEK_END); long long sz = _ftelli64(zf); _fseeki64(zf, 0, SEEK_SET);
@@ -771,7 +786,7 @@ static DWORD WINAPI download(void *u) {
                     }
                     mz_zip_reader_end(&z); }
                 fclose(zf); }
-            if (!ok && !dlCancel) wcscpy(dlErr, L"Не получилось распаковать архив: файл повреждён или на диске C мало места.");
+            if (!ok && !dlCancel) wcscpy(dlErr, L"Не получилось распаковать архив: файл повреждён или на диске мало места.");
         }
         if (ok && !model_ok(i)) { ok = 0; wcscpy(dlErr, fromFile ? L"В этом файле нет нужной модели. Выбери файл, скачанный по кнопке «Ссылка»." : L"Распаковалось, но модели внутри нет. Напиши об этом разработчику."); }
         if (ok && !fromFile) DeleteFileW(part);
@@ -786,7 +801,7 @@ static void dl_start(int i) { if (dlRun) return; dlRun = 1; dlCancel = 0; dlIdx 
 enum { ID_TAB = 100, ID_HK, ID_FIXHK, ID_HKERR, ID_MODE, ID_STOP, ID_MIC, ID_AUTO, ID_BTN = 110, ID_TIPS, ID_BEEP,
        ID_LANG = 120, ID_ENG, ID_QUAL, ID_MSTAT, ID_DL, ID_KEY, ID_KEYL, ID_EXTRA, ID_EXTRAL, ID_MODEL, ID_MODELL, ID_TEST, ID_HELP, ID_PRIV, ID_QUALL,
        ID_CAP = 140, ID_DIG, ID_SPC, ID_VCMD, ID_EPUN, ID_DICT, ID_CMDS,
-       ID_DLFILE = 150, ID_DLLINK, ID_GH = 170, ID_TG, ID_UNL = 160, ID_FOLDER, ID_RESET, ID_UNINST, ID_ABOUT, ID_TEXT = 201, ID_LEARN };
+       ID_DLFILE = 150, ID_DLLINK, ID_GH = 170, ID_TG, ID_UNL = 160, ID_FOLDER, ID_RESET, ID_UNINST, ID_ABOUT, ID_MDIR, ID_MDIRL, ID_TEXT = 201, ID_LEARN };
 typedef struct { HWND h; int page, cond; } Ctl;
 static Ctl ctls[120]; static int nctl, curPage, testing;
 enum { C_ALL, C_OFF, C_ON, C_KEY, C_EXTRA, C_MODEL };
@@ -825,6 +840,41 @@ static void hk_from_ctl(HWND c, int *mod, int *vk) {
     WORD v = (WORD)SendMessageW(c, HKM_GETHOTKEY, 0, 0); int f = HIBYTE(v); *vk = LOBYTE(v);
     *mod = (f & HOTKEYF_SHIFT ? MOD_SHIFT : 0) | (f & HOTKEYF_CONTROL ? MOD_CONTROL : 0) | (f & HOTKEYF_ALT ? MOD_ALT : 0);
 }
+static void model_status(void);
+/* Новая папка для моделей: выбираем, выгружаем модели из памяти и по желанию переносим уже скачанные. */
+static void models_move(HWND w) {
+    if (dlRun) { MessageBoxW(w, L"Сейчас скачивается модель. Дождись конца или отмени скачивание.", APPNAME, MB_ICONINFORMATION); return; }
+    if (wantListen) { MessageBoxW(w, L"Сначала закончи диктовку.", APPNAME, MB_ICONINFORMATION); return; }
+    BROWSEINFOW bi = { w, 0, 0, L"Где хранить модели распознавания? Нужно 0,2–2 ГБ на модель.", BIF_RETURNONLYFSDIRS | BIF_NEWDIALOGSTYLE };
+    wchar_t nw[MAX_PATH], old[MAX_PATH], def[MAX_PATH]; int got;
+    if (GetEnvironmentVariableW(L"DIKT_TEST_MDIR", nw, MAX_PATH)) got = 1;   // только для проверки
+    else { PIDLIST_ABSOLUTE id = SHBrowseForFolderW(&bi); if (!id) return; got = SHGetPathFromIDListW(id, nw); CoTaskMemFree(id); }
+    if (!got || !nw[0]) return;
+    { size_t L = wcslen(nw); while (L > 3 && nw[L - 1] == L'\\') nw[--L] = 0; }
+    models_root(old); swprintf(def, MAX_PATH, L"%ls\\models", dirLocal);
+    if (!_wcsicmp(nw, old)) return;
+    { wchar_t t[MAX_PATH + 8]; swprintf(t, MAX_PATH + 8, L"%ls\\.lopro", nw); HANDLE h = CreateFileW(t, GENERIC_WRITE, 0, 0, CREATE_ALWAYS, FILE_FLAG_DELETE_ON_CLOSE, 0);
+      if (h == INVALID_HANDLE_VALUE) { MessageBoxW(w, L"В эту папку нельзя записывать. Выбери другую.", APPNAME, MB_ICONWARNING); return; } CloseHandle(h); }
+    // какие модели уже скачаны в старую папку
+    wchar_t list[8192] = L""; int n = 0; size_t o = 0;
+    for (int i = 1; i < NMODELS; i++) { wchar_t d[MAX_PATH]; swprintf(d, MAX_PATH, L"%ls\\%ls", old, MODELS[i].dir);
+        if (!model_files_in(i, d) || wcsstr(list, d)) continue; n++; o += swprintf(list + o, 8190 - o, L"%ls", d) + 1; if (o > 7600) break; }
+    int move = 0;
+    if (n) { wchar_t q[300]; swprintf(q, 300, L"Перенести уже скачанные модели (%d) в новую папку?\n\nЕсли нет, их придётся скачать заново.", n);
+        int r = MessageBoxW(w, q, APPNAME, MB_YESNOCANCEL | MB_ICONQUESTION); if (r == IDCANCEL) return; move = r == IDYES; }
+    if (move) {
+        dropModels = 1; SetEvent(evJob); SetEvent(evWake);
+        for (int t = 0; t < 60 && (giga || model); t++) Sleep(50);
+        list[o] = 0; SHCreateDirectoryExW(0, nw, 0);
+        SHFILEOPSTRUCTW op = { w, FO_MOVE, list, nw, FOF_NOCONFIRMMKDIR | FOF_NOCONFIRMATION, 0, 0, L"Переношу модели" };
+        int r = SHFileOperationW(&op); dropModels = 0;
+        if (r || op.fAnyOperationsAborted) { MessageBoxW(w, L"Перенести не получилось, модели остались на старом месте. Папка не изменена.", APPNAME, MB_ICONWARNING); return; }
+    }
+    if (!_wcsicmp(nw, def)) modelsDir[0] = 0; else wcscpy(modelsDir, nw);
+    ini_sets(L"modelsDir", modelsDir); modelIdx = -1;
+    { wchar_t r[MAX_PATH]; models_root(r); SetDlgItemTextW(w, ID_MDIRL, r); }
+    model_status(); set_vis();
+}
 static void qual_fill(void) {
     HWND c = GetDlgItem(hSet, ID_QUAL); SendMessageW(c, CB_RESETCONTENT, 0, 0); int sel = 0;
     for (int t = 0; t < 4; t++) { int i = model_find(cfg.lang, t); if (i < 0) continue;
@@ -836,15 +886,18 @@ static void model_status(void) {
     static const wchar_t *ABOUT[] = { [0] = L"Быстрая модель встроена: работает без интернета и почти не нагружает компьютер.",
         [1] = L"Точная модель Vosk: пишет лучше быстрой, но занимает 3–4 ГБ памяти, пока ты диктуешь.",
         [2] = L"Быстрая модель для английского. Без интернета.", [3] = L"Быстрая модель для узбекского, без интернета. Пишет слабо: лучше скачай GigaAM Uzbek.",
-        [4] = L"GigaAM v2 от Сбера: очень хорошо распознаёт русский без интернета. Знаки ставь голосом. Ещё лучше — GigaAM v3.",
-        [5] = L"Точная модель Vosk для английского. Без интернета.", [6] = L"Parakeet от NVIDIA: лучшее распознавание английского без интернета, сам ставит знаки и заглавные.",
+        [4] = L"GigaAM v2 от Сбера: очень хорошо распознаёт русский без интернета. Знаки ставь голосом. Ещё лучше — GigaAM v4.",
+        [5] = L"Точная модель Vosk для английского. Без интернета.", [6] = L"Parakeet от NVIDIA: хорошо распознаёт английский без интернета, сам ставит знаки и заглавные. Ещё лучше — GigaAM v4.",
         [7] = L"Быстрая модель для казахского. Без интернета.",
         [8] = L"GigaAM Uzbek: лучшее открытое распознавание узбекского, сама ставит знаки. Можно только для личного и некоммерческого использования (лицензия автора модели).", [9] = L"Точная модель Vosk для казахского. Без интернета, около 1 ГБ памяти во время диктовки.",
-        [10] = L"GigaAM v3 от Сбера: лучшее распознавание русского без интернета. Сама ставит запятые, точки, заглавные и пишет числа цифрами: просто говори, произносить «запятая» не нужно. Если привык ставить знаки голосом, выбери «Очень хорошее».",
-        [11] = L"GigaAM v3 от Сбера: отлично распознаёт русский без интернета. Знаки ставь голосом: «запятая», «точка», «новая строка»." };
+        [10] = L"GigaAM v3 со знаками: работает, пока не скачана GigaAM v4. Скачай v4 — она точнее и быстрее.",
+        [11] = L"GigaAM v3 от Сбера: отлично распознаёт русский без интернета. Знаки ставь голосом: «запятая», «точка», «новая строка».",
+        [12] = L"GigaAM v4 от Сбера (ноябрь 2026): лучшее распознавание русского без интернета, точнее и быстрее v3. Сама ставит запятые, точки, заглавные и пишет числа цифрами. "
+               L"Знаки голосом («запятая», «новая строка») тоже работают. Понимает и английский.",
+        [13] = L"GigaAM v4 от Сбера (ноябрь 2026): лучшее распознавание английского без интернета, сама ставит знаки и заглавные. Та же модель понимает и русский." };
     if (cfg.engine) wcscpy(s, ONLINE[cfg.engine].help);
     else if (!ok) swprintf(s, 400, L"Эту модель (%ls) нужно скачать один раз.%ls Если не скачивается: «Ссылка» откроет её в браузере, потом нажми «Из файла…».", MODELS[i].size,
-        i == M_GIGA3 && model_ok(M_GIGA2) ? L" Пока работает GigaAM v2, она уже скачана." : MODELS[i].tier && model_ok(model_find(cfg.lang, 0)) ? L" Пока будет работать быстрая." : L"");
+        i == M_GIGA3 && model_ok(M_GIGA2) ? L" Пока работает GigaAM v2, она уже скачана." : i == M_GIGA4 && model_ok(M_GIGA3P) ? L" Пока работает GigaAM v3, она уже скачана." : MODELS[i].tier && model_ok(model_find(cfg.lang, 0)) ? L" Пока будет работать быстрая." : L"");
     else wcscpy(s, ABOUT[i]);
     SetDlgItemTextW(hSet, ID_MSTAT, s);
     SetDlgItemTextW(hSet, ID_DL, cfg.engine ? L"Проверить" : L"Скачать"); (void)ok;
@@ -935,6 +988,10 @@ static LRESULT CALLBACK set_proc(HWND w, UINT m, WPARAM wp, LPARAM lp) {
         ctl(w, 1, C_OFF, L"BUTTON", L"Из файла…", WS_TABSTOP, 410, y + 36, 100, 30, ID_DLFILE); ctl(w, 1, C_OFF, L"BUTTON", L"Ссылка", WS_TABSTOP, 410, y + 72, 100, 30, ID_DLLINK); y += 72;
         label(w, 1, C_ON, L"Онлайн: голос отправляется в выбранный сервис, ключ хранится зашифрованным на этом компьютере. "
             L"Если интернета нет, Аудиоклавиатура напишет текст офлайн.", 24, y, 470, 54, ID_PRIV);
+        y = 432;
+        label(w, 1, 0, L"Папка для моделей", 24, y, 372, 20, -1);
+        { wchar_t r[MAX_PATH]; models_root(r); HWND pl = label(w, 1, 0, r, 24, y + 24, 372, 20, ID_MDIRL); SetWindowLongW(pl, GWL_STYLE, GetWindowLongW(pl, GWL_STYLE) | SS_PATHELLIPSIS); }
+        ctl(w, 1, 0, L"BUTTON", L"Изменить…", WS_TABSTOP, 410, y + 4, 100, 30, ID_MDIR);
         /* Текст */
         y = 50;
         check(w, 2, L"Начинать с заглавной буквы", y, ID_CAP, cfg.capStart); y += 28;
@@ -1018,6 +1075,7 @@ static LRESULT CALLBACK set_proc(HWND w, UINT m, WPARAM wp, LPARAM lp) {
             if (id == ID_GH) ShellExecuteW(0, L"open", L"https://github.com/aliahunovsherzod1110762001-cpu/lo-pro-", 0, 0, SW_SHOWNORMAL);
             if (id == ID_TG) ShellExecuteW(0, L"open", L"https://t.me/loproprogram", 0, 0, SW_SHOWNORMAL);
             if (id == ID_FOLDER) { wchar_t f[MAX_PATH]; data_folder(f); ShellExecuteW(0, L"open", f, 0, 0, SW_SHOWNORMAL); }
+            if (id == ID_MDIR) models_move(w);
             if (id == ID_RESET && MessageBoxW(w, L"Вернуть все настройки как было после установки? Словарь и ключи останутся.", APPNAME, MB_YESNO | MB_ICONQUESTION) == IDYES) {
                 int wel = cfg.welcomed; cfg_defaults(); cfg.welcomed = wel; cfg_save(); hotkeys_register(); btn_show(); tray_update(); DestroyWindow(w); show_settings(0); return 0; }
             if (id == ID_UNINST) { uninstall_run(); return 0; }
@@ -1194,6 +1252,8 @@ static int uninstall(void) {
     RegDeleteKeyW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Diktovka");
     wchar_t p[MAX_PATH]; const wchar_t *nm[] = { APPNAME, L"Диктовка" }; int cs[] = { CSIDL_PROGRAMS, CSIDL_DESKTOPDIRECTORY };
     for (int i = 0; i < 2; i++) for (int j = 0; j < 2; j++) { shortcut_path(cs[j], p, nm[i]); DeleteFileW(p); }
+    ini_gets(L"modelsDir", modelsDir, MAX_PATH);
+    if (modelsDir[0]) for (int i = 1; i < NMODELS; i++) { wchar_t d[MAX_PATH]; swprintf(d, MAX_PATH, L"%ls\\%ls", modelsDir, MODELS[i].dir); if (model_files_in(i, d)) rmtree(d); }
     rmtree(dirLocal); if (!keep) rmtree(dirData);
     // всё, кроме самой программы, удаляем сразу; её саму сотрёт cmd, когда мы закроемся
     wchar_t self[MAX_PATH], pat[MAX_PATH], f[MAX_PATH]; GetModuleFileNameW(0, self, MAX_PATH); swprintf(pat, MAX_PATH, L"%ls\\*", dirExe);
@@ -1270,7 +1330,7 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE hp, LPWSTR cmdLine, int show) {
         cfg.welcomed = 1; cfg_save();
         if (packaged && MessageBoxW(0, L"Запускать " APPNAME L" вместе с Windows?\n\nТогда горячая клавиша будет работать сразу после входа в Windows. "
                                        L"Это можно изменить потом в настройках.", APPNAME, MB_YESNO | MB_ICONQUESTION | MB_SETFOREGROUND) == IDYES) startup_task(1);
-        swprintf(s, 400, SHORTNAME L" работает. Встань в любое поле ввода, нажми %ls и говори. Если сочетание неудобно, смени его в настройках. Чтобы распознавала лучше, скачай GigaAM v3: значок микрофона возле часов → «Распознавать лучше».", hk); tip(s, 12000);
+        swprintf(s, 400, SHORTNAME L" работает. Встань в любое поле ввода, нажми %ls и говори. Если сочетание неудобно, смени его в настройках. Чтобы распознавала лучше, скачай GigaAM v4: значок микрофона возле часов → «Распознавать лучше».", hk); tip(s, 12000);
     }
     if (packaged && !tray && hk_main_ok) show_settings(0);   /* из магазина: открыли из меню «Пуск» — показываем окно */
     if (wavTest) SetTimer(hMain, TM_WAV, 1500, 0);
