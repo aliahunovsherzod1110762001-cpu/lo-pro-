@@ -1,0 +1,7 @@
+mic devices: ["Apple Virtual Sound Device", "BlackHole 2ch", "Null Audio Device"]
+model 0 true in 708 ms
+local open 12 true 1762 ms
+giga 244720 samples in 897 ms
+final(1): Привет, это проверка диктовки. У меня 25 яблок и 3 груши. Завтра в 10 утра встречаемся у метро, не опаздывай.
+type: [Привет, это проверка диктовки. У меня 25 яблок и 3 груши. Завтра в 10 утра встречаемся у метро, не опаздывай.] cmd=0
+done
