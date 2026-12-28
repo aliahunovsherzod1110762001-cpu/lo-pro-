@@ -233,6 +233,11 @@ enum { MK_VOSK, MK_CTC, MK_TDT };   // Vosk; GigaAM (CTC); Parakeet (TDT, сам
 typedef struct { int lang, tier, kind; const wchar_t *dir, *url, *size, *name; int rich; const wchar_t *files, *page; } ModelInfo;   /* files: качаем по одному, без архива */
 #define AC L"https://alphacephei.com/vosk/models/"
 #define SO L"https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/"
+/* GigaAM Multilingual v2 (Сбер, MIT, 21 язык): одна модель на узбекский и казахский, сама ставит знаки и заглавные */
+#define ML2DIR L"sherpa-onnx-gigaam-multilingual-v2-e2e"
+#define ML2URL L"https://huggingface.co/Gramjr/GigaAM-Multilingual-v2-sherpa-onnx/resolve/6e65549410d0638bb58e03bdb19a282a0f5de644/"
+#define ML2FILES L"encoder.int8.onnx|decoder.onnx|joiner.onnx|tokens.txt"
+#define ML2PAGE L"https://huggingface.co/Gramjr/GigaAM-Multilingual-v2-sherpa-onnx/tree/main"
 static const ModelInfo MODELS[] = {
     { 0, 0, MK_VOSK, L"vosk-model-small-ru-0.22", AC L"vosk-model-small-ru-0.22.zip", L"45 МБ", L"Быстрое (встроено)" },
     { 0, 1, MK_VOSK, L"vosk-model-ru-0.42", AC L"vosk-model-ru-0.42.zip", L"1,8 ГБ", L"Точное: Vosk (1,8 ГБ)" },
@@ -243,8 +248,8 @@ static const ModelInfo MODELS[] = {
     { 1, 2, MK_CTC, L"sherpa-onnx-nemo-parakeet_tdt_ctc_110m-en-36000-int8", SO L"sherpa-onnx-nemo-parakeet_tdt_ctc_110m-en-36000-int8.tar.bz2", L"105 МБ", L"Очень хорошее: Parakeet (105 МБ)", 1 },
     { 3, 0, MK_VOSK, L"vosk-model-small-kz-0.15", AC L"vosk-model-small-kz-0.15.zip", L"42 МБ", L"Быстрое: Vosk (42 МБ)" },
     { 2, 2, MK_CTC, L"sherpa-onnx-gigaam-uzbek-600m", L"https://huggingface.co/Alex13/sherpa-onnx-gigaam-uzbek-600m/resolve/b53434a0b06418831dbc1cec73d6b851054f593d/",
-      L"590 МБ", L"Лучшее: GigaAM Uzbek (590 МБ)", 1, L"model.int8.onnx|tokens.txt", L"https://huggingface.co/Alex13/sherpa-onnx-gigaam-uzbek-600m/tree/main" },
-    { 3, 1, MK_VOSK, L"vosk-model-kz-0.15", AC L"vosk-model-kz-0.15.zip", L"378 МБ", L"Точное: Vosk (378 МБ) — советую" },
+      L"590 МБ", L"Очень хорошее: GigaAM Uzbek (590 МБ)", 1, L"model.int8.onnx|tokens.txt", L"https://huggingface.co/Alex13/sherpa-onnx-gigaam-uzbek-600m/tree/main" },
+    { 3, 1, MK_VOSK, L"vosk-model-kz-0.15", AC L"vosk-model-kz-0.15.zip", L"378 МБ", L"Точное: Vosk (378 МБ)" },
     { 0, 8, MK_CTC, L"sherpa-onnx-nemo-ctc-punct-giga-am-v3-russian-2025-12-16", SO L"sherpa-onnx-nemo-ctc-punct-giga-am-v3-russian-2025-12-16.tar.bz2", L"163 МБ",
       L"GigaAM v3, знаки ставит сама (163 МБ)", 1 },
     { 0, 2, MK_CTC, L"sherpa-onnx-nemo-ctc-giga-am-v3-russian-2025-12-16", SO L"sherpa-onnx-nemo-ctc-giga-am-v3-russian-2025-12-16.tar.bz2", L"163 МБ",
@@ -253,11 +258,15 @@ static const ModelInfo MODELS[] = {
       L"Лучшее: GigaAM v4, знаки ставит сама (167 МБ)", 1 },
     { 1, 3, MK_TDT, L"sherpa-onnx-nemo-transducer-punct-giga-am-v4-ru-en-2026-11-28", SO L"sherpa-onnx-nemo-transducer-punct-giga-am-v4-ru-en-2026-11-28.tar.bz2", L"167 МБ",
       L"Лучшее: GigaAM v4 (167 МБ) — советую", 1 },
+    { 2, 3, MK_TDT, ML2DIR, ML2URL, L"790 МБ", L"Лучшее: GigaAM Multilingual v2 (790 МБ)", 1, ML2FILES, ML2PAGE },
+    { 3, 3, MK_TDT, ML2DIR, ML2URL, L"790 МБ", L"Лучшее: GigaAM Multilingual v2 (790 МБ) — советую", 1, ML2FILES, ML2PAGE },
 };
 #define M_GIGA2 4    /* GigaAM v2: больше не предлагаем, но если уже скачана, работает вместо v3 без знаков, пока та не скачана */
 #define M_GIGA3 11
 #define M_GIGA3P 10   /* GigaAM v3 со знаками: работает вместо v4, пока та не скачана */
 #define M_GIGA4 12
+#define M_UZ600 8     /* GigaAM Uzbek: работает вместо Multilingual v2, пока та не скачана */
+#define M_ML2UZ 14
 #define NMODELS (int)(sizeof MODELS / sizeof *MODELS)
 static void models_root(wchar_t *out) { if (modelsDir[0]) wcscpy(out, modelsDir); else swprintf(out, MAX_PATH, L"%ls\\models", dirLocal); }
 static int model_files_in(int i, const wchar_t *d) {
@@ -383,7 +392,7 @@ static void listen_session(void) {
     HWAVEIN wi = 0; static WAVEHDR h[NBUF]; static char data[NBUF][BUFB]; HANDLE ev = CreateEventW(0, 0, 0, 0);
     static short ph[PHMAX]; int phn = 0;
     int online = cfg.engine > 0, jobEngine = cfg.engine, fast = model_find(cfg.lang, 0), want = cur_model();
-    if (!model_ok(want)) want = want == M_GIGA3 && model_ok(M_GIGA2) ? M_GIGA2 : want == M_GIGA4 && model_ok(M_GIGA3P) ? M_GIGA3P : fast;   // выбранная ещё не скачана: пока GigaAM v2 или быстрая
+    if (!model_ok(want)) want = want == M_GIGA3 && model_ok(M_GIGA2) ? M_GIGA2 : want == M_GIGA4 && model_ok(M_GIGA3P) ? M_GIGA3P : want == M_ML2UZ && model_ok(M_UZ600) ? M_UZ600 : fast;   // выбранная ещё не скачана: пока GigaAM v2 или быстрая
     if (online) want = model_ok(fast) ? fast : 0;                           // онлайн: Vosk только слушает, где кончаются фразы
     else if (MODELS[want].kind != MK_VOSK) {                                // GigaAM / Parakeet пишут фразы, Vosk слушает паузы
         if (giga_lib(dirExe)) { online = 1; jobEngine = -1; jobModel = want; } want = model_ok(fast) ? fast : 0; }
@@ -894,19 +903,22 @@ static void model_status(void) {
     if (!hSet || dlRun) { if (hSet && dlRun) SetDlgItemTextW(hSet, ID_DL, L"Отменить"); return; } wchar_t s[400]; int i = cur_model(), ok = model_ok(i);
     static const wchar_t *ABOUT[] = { [0] = L"Быстрая модель встроена: работает без интернета и почти не нагружает компьютер.",
         [1] = L"Точная модель Vosk: пишет лучше быстрой, но занимает 3–4 ГБ памяти, пока ты диктуешь.",
-        [2] = L"Быстрая модель для английского. Без интернета.", [3] = L"Быстрая модель для узбекского, без интернета. Пишет слабо: лучше скачай GigaAM Uzbek.",
+        [2] = L"Быстрая модель для английского. Без интернета.", [3] = L"Быстрая модель для узбекского, без интернета. Пишет слабо: лучше скачай GigaAM.",
         [4] = L"GigaAM v2 от Сбера: очень хорошо распознаёт русский без интернета. Знаки ставь голосом. Ещё лучше — GigaAM v4.",
         [5] = L"Точная модель Vosk для английского. Без интернета.", [6] = L"Parakeet от NVIDIA: хорошо распознаёт английский без интернета, сам ставит знаки и заглавные. Ещё лучше — GigaAM v4.",
         [7] = L"Быстрая модель для казахского. Без интернета.",
-        [8] = L"GigaAM Uzbek: лучшее открытое распознавание узбекского, сама ставит знаки. Можно только для личного и некоммерческого использования (лицензия автора модели).", [9] = L"Точная модель Vosk для казахского. Без интернета, около 1 ГБ памяти во время диктовки.",
+        [8] = L"GigaAM Uzbek: дообучена на 1600 часах узбекской речи, в том числе разговорной; сама ставит знаки. Попробуй и её, и Multilingual v2: какая лучше понимает твою речь. Только для личного и некоммерческого использования (лицензия автора модели).", [9] = L"Точная модель Vosk для казахского. Без интернета, около 1 ГБ памяти во время диктовки.",
         [10] = L"GigaAM v3 со знаками: работает, пока не скачана GigaAM v4. Скачай v4 — она точнее и быстрее.",
         [11] = L"GigaAM v3 от Сбера: отлично распознаёт русский без интернета. Знаки ставь голосом: «запятая», «точка», «новая строка».",
         [12] = L"GigaAM v4 от Сбера (ноябрь 2026): лучшее распознавание русского без интернета, точнее и быстрее v3. Сама ставит запятые, точки, заглавные и пишет числа цифрами. "
                L"Знаки голосом («запятая», «новая строка») тоже работают. Понимает и английский.",
-        [13] = L"GigaAM v4 от Сбера (ноябрь 2026): лучшее распознавание английского без интернета, сама ставит знаки и заглавные. Та же модель понимает и русский." };
+        [13] = L"GigaAM v4 от Сбера (ноябрь 2026): лучшее распознавание английского без интернета, сама ставит знаки и заглавные. Та же модель понимает и русский.",
+        [14] = L"GigaAM Multilingual v2 от Сбера (ноябрь 2026, свободная лицензия MIT): самая точная открытая модель для узбекского по замерам авторов. "
+               L"Сама ставит знаки, заглавные и цифры. Если твою разговорную речь лучше понимает GigaAM Uzbek, выбери её.",
+        [15] = L"GigaAM Multilingual v2 от Сбера (ноябрь 2026, свободная лицензия MIT): самая точная открытая модель для казахского. Сама ставит знаки, заглавные и цифры." };
     if (cfg.engine) wcscpy(s, ONLINE[cfg.engine].help);
     else if (!ok) swprintf(s, 400, L"Эту модель (%ls) нужно скачать один раз.%ls Если не скачивается: «Ссылка» откроет её в браузере, потом нажми «Из файла…».", MODELS[i].size,
-        i == M_GIGA3 && model_ok(M_GIGA2) ? L" Пока работает GigaAM v2, она уже скачана." : i == M_GIGA4 && model_ok(M_GIGA3P) ? L" Пока работает GigaAM v3, она уже скачана." : MODELS[i].tier && model_ok(model_find(cfg.lang, 0)) ? L" Пока будет работать быстрая." : L"");
+        i == M_GIGA3 && model_ok(M_GIGA2) ? L" Пока работает GigaAM v2, она уже скачана." : i == M_GIGA4 && model_ok(M_GIGA3P) ? L" Пока работает GigaAM v3, она уже скачана." : i == M_ML2UZ && model_ok(M_UZ600) ? L" Пока работает GigaAM Uzbek, она уже скачана." : MODELS[i].tier && model_ok(model_find(cfg.lang, 0)) ? L" Пока будет работать быстрая." : L"");
     else wcscpy(s, ABOUT[i]);
     SetDlgItemTextW(hSet, ID_MSTAT, s);
     SetDlgItemTextW(hSet, ID_DL, cfg.engine ? L"Проверить" : L"Скачать"); (void)ok;

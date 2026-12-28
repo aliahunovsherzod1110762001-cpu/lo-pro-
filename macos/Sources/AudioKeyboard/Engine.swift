@@ -96,7 +96,7 @@ final class Recognizer {
         var online = c.engine > 0, jobEngine = c.engine, jobModel = -1
         let fast = modelFind(c.lang, 0) ?? 0
         var want = curModel(lang: c.lang, q: c.q)
-        if !modelOK(want) { want = (want == M_GIGA3 && modelOK(M_GIGA2)) ? M_GIGA2 : (want == M_GIGA4 && modelOK(M_GIGA3P)) ? M_GIGA3P : fast }   // выбранная ещё не скачана
+        if !modelOK(want) { want = (want == M_GIGA3 && modelOK(M_GIGA2)) ? M_GIGA2 : (want == M_GIGA4 && modelOK(M_GIGA3P)) ? M_GIGA3P : (want == M_ML2UZ && modelOK(M_UZ600)) ? M_UZ600 : fast }   // выбранная ещё не скачана
         if online { want = modelOK(fast) ? fast : 0 }                                       // онлайн: Vosk только слушает паузы
         else if MODELS[want].kind != .vosk {
             if sherpaOK { online = true; jobEngine = -1; jobModel = want }

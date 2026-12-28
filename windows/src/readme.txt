@@ -17,8 +17,9 @@ Telegram: https://t.me/loproprogram
   Русский:   быстрое (встроено), точное Vosk 1,8 ГБ, очень хорошее GigaAM v3 163 МБ (знаки голосом),
              лучшее GigaAM v4 167 МБ (сама ставит знаки, заглавные и цифры; понимает и английский).
   English:   быстрое Vosk 40 МБ, точное Vosk 128 МБ, очень хорошее Parakeet 105 МБ, лучшее GigaAM v4 167 МБ.
-  Қазақша:   быстрое Vosk 42 МБ, точное Vosk 378 МБ.
-  O‘zbekcha: быстрое Vosk 49 МБ, лучшее GigaAM Uzbek 590 МБ (только для личного и некоммерческого использования).
+  Қазақша:   быстрое Vosk 42 МБ, точное Vosk 378 МБ, лучшее GigaAM Multilingual v2 790 МБ (сама ставит знаки).
+  O‘zbekcha: быстрое Vosk 49 МБ, очень хорошее GigaAM Uzbek 590 МБ (только для личного и некоммерческого использования),
+             лучшее GigaAM Multilingual v2 790 МБ (сама ставит знаки, заглавные и цифры).
   Где хранить модели: Настройки → Распознавание → «Папка для моделей» (можно выбрать другой диск,
   уже скачанные модели программа перенесёт сама).
   Если модель не скачивается: кнопка «Ссылка» откроет её в браузере, потом «Из файла…».
@@ -29,4 +30,4 @@ Telegram: https://t.me/loproprogram
 Удалить: Параметры Windows → Приложения → Lo Pro Аудиоклавиатура.
 Журнал скачиваний: %APPDATA%\Diktovka\download.log
 
-Распознавание: Vosk (Apache 2.0), GigaAM v2, v3 и v4 (MIT), GigaAM Uzbek (Rustam / Clarion: только некоммерческое использование, экспорт Alex13), Parakeet (CC-BY-4.0), sherpa-onnx (Apache 2.0), ONNX Runtime (MIT), bzip2 (BSD).
+Распознавание: Vosk (Apache 2.0), GigaAM v2, v3, v4 и Multilingual v2 (MIT; экспорт для sherpa-onnx — Gramjr), GigaAM Uzbek (Rustam / Clarion: только некоммерческое использование, экспорт Alex13), Parakeet (CC-BY-4.0), sherpa-onnx (Apache 2.0), ONNX Runtime (MIT), bzip2 (BSD).
