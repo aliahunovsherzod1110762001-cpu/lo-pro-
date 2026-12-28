@@ -94,9 +94,13 @@ final class Recognizer {
     private func session(_ c: Snap) {
         if voskOK { vk_set_log(-1) }
         var online = c.engine > 0, jobEngine = c.engine, jobModel = -1
-        let fast = modelFind(c.lang, 0) ?? 0
+        let fast = modelFind(c.lang, 0) ?? -1   // у белорусского и туркменского быстрой модели нет
         var want = curModel(lang: c.lang, q: c.q)
         if !modelOK(want) { want = (want == M_GIGA3 && modelOK(M_GIGA2)) ? M_GIGA2 : (want == M_GIGA4 && modelOK(M_GIGA3P)) ? M_GIGA3P : (want == M_ML2UZ && modelOK(M_UZ600)) ? M_UZ600 : fast }   // выбранная ещё не скачана
+        if want < 0 || !modelOK(want) {   // нет ни выбранной, ни быстрой модели
+            if !online { err("Для этого языка нужно скачать модель: Настройки → Распознавание → «Скачать». Или выбери онлайн-сервис."); self.want = false; post(.idle); return }
+            want = 0
+        }
         if online { want = modelOK(fast) ? fast : 0 }                                       // онлайн: Vosk только слушает паузы
         else if MODELS[want].kind != .vosk {
             if sherpaOK { online = true; jobEngine = -1; jobModel = want }

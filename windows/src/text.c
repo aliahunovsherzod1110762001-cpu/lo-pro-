@@ -8,6 +8,9 @@ wchar_t tx_lower(wchar_t c){
     if(c==0x401)return 0x451;
     if(c>=0x400&&c<=0x40F)return c+80;
     if(c>=0x460&&c<=0x4FF&&!(c&1)&&c!=0x4C0)return c+1;   // қ ғ ң ү ұ ә ө һ и другие
+    if(c>=0xC0&&c<=0xDE&&c!=0xD7)return c+32;             // Ä Ç Ö Ü Ý (туркменский)
+    if(((c>=0x100&&c<=0x137)||(c>=0x14A&&c<=0x177))&&!(c&1))return c+1;   // Ş Ň и другие
+    if(((c>=0x139&&c<=0x148)||(c>=0x179&&c<=0x17E))&&(c&1))return c+1;    // Ň Ž
     return c;
 }
 wchar_t tx_upper(wchar_t c){
@@ -16,6 +19,9 @@ wchar_t tx_upper(wchar_t c){
     if(c==0x451)return 0x401;
     if(c>=0x450&&c<=0x45F)return c-80;
     if(c>=0x461&&c<=0x4FF&&(c&1)&&c!=0x4CF)return c-1;
+    if(c>=0xE0&&c<=0xFE&&c!=0xF7)return c-32;
+    if(((c>=0x100&&c<=0x137)||(c>=0x14A&&c<=0x177))&&(c&1))return c-1;
+    if(((c>=0x139&&c<=0x148)||(c>=0x179&&c<=0x17E))&&!(c&1))return c-1;
     return c;
 }
 static int is_wordch(wchar_t c);
@@ -120,6 +126,33 @@ static const struct { const wchar_t *w; int cmd; } WHOLE_EN[]={
     {L"to'xta",CMD_STOP},{L"stop",CMD_STOP},{L"yubor",CMD_ENTER},{L"jo'nat",CMD_ENTER},{L"so'zni o'chir",CMD_DELWORD},
     {L"o'chir",CMD_UNDO},{L"bekor qil",CMD_UNDO},
 };
+static const struct { const wchar_t *w; int k; const wchar_t *s; } PUN_BE[]={
+    {L"пытальнік",T_END,L"?"},{L"знак пытання",T_END,L"?"},{L"клічнік",T_END,L"!"},{L"шматкроп'е",T_END,L"…"},{L"двукроп'е",T_CLOSE,L":"},
+    {L"кропка з коскай",T_CLOSE,L";"},{L"коска",T_CLOSE,L","},{L"коску",T_CLOSE,L","},{L"кропка",T_END,L"."},{L"кропку",T_END,L"."},{L"працяжнік",T_DASH,L"—"},
+    {L"новы радок",T_NL,L"\n"},{L"з новага радка",T_NL,L"\n"},{L"новы абзац",T_NL,L"\n\n"},{L"адкрыць дужку",T_OPEN,L"("},{L"закрыць дужку",T_CLOSE,L")"},
+}, PUN_KY[]={
+    {L"суроо белгиси",T_END,L"?"},{L"илеп белгиси",T_END,L"!"},{L"кош чекит",T_CLOSE,L":"},{L"үтүрлүү чекит",T_CLOSE,L";"},
+    {L"үтүр",T_CLOSE,L","},{L"чекит",T_END,L"."},{L"сызыкча",T_DASH,L"—"},{L"жаңы сап",T_NL,L"\n"},{L"жаңы саптан",T_NL,L"\n"},{L"жаңы абзац",T_NL,L"\n\n"},
+    {L"кашааны ач",T_OPEN,L"("},{L"кашааны жап",T_CLOSE,L")"},
+}, PUN_TK[]={
+    {L"sorag belgisi",T_END,L"?"},{L"ýüzlenme belgisi",T_END,L"!"},{L"iki nokat",T_CLOSE,L":"},{L"nokatly otur",T_CLOSE,L";"},
+    {L"otur",T_CLOSE,L","},{L"nokat",T_END,L"."},{L"tire",T_DASH,L"—"},{L"täze setir",T_NL,L"\n"},{L"täze abzas",T_NL,L"\n\n"},
+    {L"ýaýy aç",T_OPEN,L"("},{L"ýaýy ýap",T_CLOSE,L")"},
+}, PUN_TG[]={
+    {L"аломати савол",T_END,L"?"},{L"аломати хитоб",T_END,L"!"},{L"ду нуқта",T_CLOSE,L":"},{L"нуқтаву вергул",T_CLOSE,L";"},
+    {L"вергул",T_CLOSE,L","},{L"нуқта",T_END,L"."},{L"тире",T_DASH,L"—"},{L"сатри нав",T_NL,L"\n"},{L"сарсатри нав",T_NL,L"\n\n"},
+    {L"қавсро кушо",T_OPEN,L"("},{L"қавсро пӯш",T_CLOSE,L")"},
+};
+static const struct { const wchar_t *w; int cmd; } WHOLE_BE[]={
+    {L"стоп",CMD_STOP},{L"хопіць",CMD_STOP},{L"адправіць",CMD_ENTER},{L"адпраў",CMD_ENTER},{L"выдалі слова",CMD_DELWORD},{L"выдаліць слова",CMD_DELWORD},
+    {L"адмяні",CMD_UNDO},{L"адмяніць",CMD_UNDO},{L"выдалі",CMD_UNDO},{L"выдаліць",CMD_UNDO},
+}, WHOLE_KY[]={
+    {L"токто",CMD_STOP},{L"стоп",CMD_STOP},{L"жөнөт",CMD_ENTER},{L"сөздү өчүр",CMD_DELWORD},{L"өчүр",CMD_UNDO},{L"жокко чыгар",CMD_UNDO},
+}, WHOLE_TK[]={
+    {L"dur",CMD_STOP},{L"stop",CMD_STOP},{L"iber",CMD_ENTER},{L"ugrat",CMD_ENTER},{L"sözi poz",CMD_DELWORD},{L"poz",CMD_UNDO},{L"ýatyr",CMD_UNDO},
+}, WHOLE_TG[]={
+    {L"ист",CMD_STOP},{L"бас",CMD_STOP},{L"стоп",CMD_STOP},{L"фирист",CMD_ENTER},{L"калимаро нест кун",CMD_DELWORD},{L"нест кун",CMD_UNDO},{L"бекор кун",CMD_UNDO},
+};
 static int words_of(const wchar_t *s,const wchar_t **w,int *wl,int max){ int n=0; while(*s&&n<max){ while(*s==L' ')s++; if(!*s)break; w[n]=s; while(*s&&*s!=L' ')s++; wl[n]=(int)(s-w[n]); n++; } return n; }
 static int tok_is(Tok *t,const wchar_t *w){ return (t->k==T_WORD)&&!wcscmp(t->s,w); }
 // совпадает ли фраза-шаблон с токенами начиная с i; возвращает число слов
@@ -199,7 +232,9 @@ int tx_process(const wchar_t *raw,wchar_t *out,int cap,TxState *st,const TxOpt *
     { int wi[MAXT],nw=0,other=0; for(int i=0;i<n;i++){ if(t[i].k==T_WORD)wi[nw++]=i; else if(t[i].first!=2)other=1; }
       static Tok tw[MAXT]; for(int i=0;i<nw;i++)tw[i]=t[wi[i]];
       const struct { const wchar_t *w; int cmd; } *W0; int nW0;
-      if(op->lang==3){W0=(void*)WHOLE_KK;nW0=(int)(sizeof WHOLE_KK/sizeof*WHOLE_KK);} else if(op->lang==1){W0=(void*)WHOLE_EN;nW0=(int)(sizeof WHOLE_EN/sizeof*WHOLE_EN);} else if(op->lang==2){W0=(void*)WHOLE_UZ;nW0=(int)(sizeof WHOLE_UZ/sizeof*WHOLE_UZ);} else {W0=(void*)WHOLE;nW0=(int)(sizeof WHOLE/sizeof*WHOLE);}
+      switch(op->lang){
+        #define SELW(T) W0=(void*)T; nW0=(int)(sizeof T/sizeof*T); break;
+        case 1: SELW(WHOLE_EN) case 2: SELW(WHOLE_UZ) case 3: SELW(WHOLE_KK) case 4: SELW(WHOLE_BE) case 5: SELW(WHOLE_KY) case 6: SELW(WHOLE_TK) case 7: SELW(WHOLE_TG) default: SELW(WHOLE) }
       if(!other&&nw) for(int c=0;c<nW0;c++){ int m=match(tw,nw,0,W0[c].w); if(m&&m==nw){ *cmd=W0[c].cmd; for(int i=0;i<n;i++)tok_free(&t[i]); return 0; } } }
     // личный словарь: новые правила важнее старых
     for(int r=nR-1;r>=0;r--){
@@ -215,9 +250,11 @@ int tx_process(const wchar_t *raw,wchar_t *out,int cap,TxState *st,const TxOpt *
     // знаки препинания голосом
     if(op->voiceCmds){
         const struct { const wchar_t *w; int k; const wchar_t *s; } *P0; int nP;
-        if(op->lang==3){P0=(void*)PUN_KK;nP=(int)(sizeof PUN_KK/sizeof*PUN_KK);} else if(op->lang==1){P0=(void*)PUN_EN;nP=(int)(sizeof PUN_EN/sizeof*PUN_EN);} else if(op->lang==2){P0=(void*)PUN_UZ;nP=(int)(sizeof PUN_UZ/sizeof*PUN_UZ);} else {P0=(void*)PUN;nP=(int)(sizeof PUN/sizeof*PUN);}
+        switch(op->lang){
+        #define SELP(T) P0=(void*)T; nP=(int)(sizeof T/sizeof*T); break;
+        case 1: SELP(PUN_EN) case 2: SELP(PUN_UZ) case 3: SELP(PUN_KK) case 4: SELP(PUN_BE) case 5: SELP(PUN_KY) case 6: SELP(PUN_TK) case 7: SELP(PUN_TG) default: SELP(PUN) }
         for(int i=0;i<n;i++){
-            if(tok_is(&t[i],L"точка")&&i+1<n&&(tok_is(&t[i+1],L"зрения")||tok_is(&t[i+1],L"опоры")))continue;
+            if(op->lang==0&&tok_is(&t[i],L"точка")&&i+1<n&&(tok_is(&t[i+1],L"зрения")||tok_is(&t[i+1],L"опоры")))continue;
             for(int p=0;p<nP;p++){ int m=match(t,n,i,P0[p].w); if(!m)continue;
                 // сервис мог сам поставить знак после слова-команды: «запятая,» → убираем лишний
                 int pk=P0[p].k==T_END||P0[p].k==T_CLOSE, drop=0; while(pk&&i+m+drop<n&&t[i+m+drop].first==2&&(t[i+m+drop].k==T_END||t[i+m+drop].k==T_CLOSE))drop++;

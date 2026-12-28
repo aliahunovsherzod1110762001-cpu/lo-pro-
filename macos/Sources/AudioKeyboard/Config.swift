@@ -14,7 +14,8 @@ let STOPS = [3, 5, 10, 0]
 let STOP_NAMES = ["через 3 секунды", "через 5 секунд", "через 10 секунд", "никогда"]
 let UNLOADS = [5, 10, 30, 0]
 let UNLOAD_NAMES = ["через 5 минут простоя", "через 10 минут простоя", "через 30 минут простоя", "никогда"]
-let LANGS = ["Русский", "English", "O‘zbekcha", "Қазақша"]
+let LANGS = ["Русский", "English", "O‘zbekcha", "Қазақша", "Беларуская", "Кыргызча", "Türkmençe", "Тоҷикӣ"]
+let QDEF = [0, 0, 0, 0, 3, 3, 3, 3]   // у новых языков сразу «Лучшее»: у белорусского и туркменского быстрой модели нет
 
 enum Paths {
     static let support: URL = {
@@ -77,7 +78,7 @@ final class Cfg: ObservableObject {
         hold = b("hold", false); autostop = i("autostop", 1); mic = s("mic")
         showTip = b("showTip", true); beep = b("beep", true)
         lang = i("lang", 0); engine = i("engine", 0)
-        q = (ud.array(forKey: "q") as? [Int]) ?? [0, 0, 0, 0]
+        q = (ud.array(forKey: "q") as? [Int]) ?? QDEF
         capStart = b("capStart", true); digits = b("digits", true); spaceBefore = b("spaceBefore", false)
         voiceCmds = b("voiceCmds", true); enginePunct = b("enginePunct", true)
         unload = i("unload", 1); welcomed = b("welcomed", false)
@@ -87,10 +88,10 @@ final class Cfg: ObservableObject {
         bag = objectWillChange.debounce(for: .milliseconds(250), scheduler: RunLoop.main).sink { [weak self] in self?.save() }
     }
     private func fixRanges() {
-        if !(0..<4).contains(lang) { lang = 0 }
+        if !(0..<LANGS.count).contains(lang) { lang = 0 }
         if !(0..<Online.list.count).contains(engine) { engine = 0 }
-        while q.count < 4 { q.append(0) }
-        for k in 0..<4 where !(0...3).contains(q[k]) { q[k] = 0 }
+        while q.count < LANGS.count { q.append(QDEF[q.count]) }
+        for k in 0..<LANGS.count where !(0...3).contains(q[k]) { q[k] = 0 }
         if !(0..<4).contains(autostop) { autostop = 1 }
         if !(0..<4).contains(unload) { unload = 1 }
         while models.count < Online.list.count { models.append("") }
@@ -108,7 +109,7 @@ final class Cfg: ObservableObject {
         if let id = Bundle.main.bundleIdentifier { d.removePersistentDomain(forName: id) }
         if let md = md { d.set(md, forKey: "modelsDir") }
         hotCode = defaultHotCode(); hotMods = optionKey; fixCode = kVK_ANSI_Z; fixMods = controlKey | optionKey
-        hold = false; autostop = 1; mic = ""; showTip = true; beep = true; lang = 0; engine = 0; q = [0, 0, 0, 0]
+        hold = false; autostop = 1; mic = ""; showTip = true; beep = true; lang = 0; engine = 0; q = QDEF
         capStart = true; digits = true; spaceBefore = false; voiceCmds = true; enginePunct = true; unload = 1; welcomed = true
         region = ""; srvUrl = ""; models = Array(repeating: "", count: Online.list.count)
         save()

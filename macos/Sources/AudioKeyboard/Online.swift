@@ -18,7 +18,7 @@ enum Online {
         Info(name: "Свой сервер (как OpenAI)", needKey: false, extra: 2, hasModel: true, model: "whisper-1",
              help: "Любой сервер с API как у OpenAI: например, свой Whisper на другом компьютере. Укажи адрес до /v1."),
     ]
-    static let LANG2 = ["ru", "en", "uz", "kk"], LANG5 = ["ru-RU", "en-US", "uz-UZ", "kk-KZ"]
+    static let LANG2 = ["ru", "en", "uz", "kk", "be", "ky", "tk", "tg"], LANG5 = ["ru-RU", "en-US", "uz-UZ", "kk-KZ", "be-BY", "ky-KG", "tk-TM", "tg-TJ"]
 
     struct Params { let key: String, region: String, url: String, model: String, lang: Int }
 
@@ -33,7 +33,7 @@ enum Online {
 
     /// Возвращает текст или ошибку.
     static func recognize(engine e: Int, pcm: Data, p: Params) -> (text: String?, err: String) {
-        let lang = (0..<4).contains(p.lang) ? p.lang : 0
+        let lang = (0..<LANG2.count).contains(p.lang) ? p.lang : 0
         if (1...5).contains(e) && p.key.isEmpty { return (nil, "не указан ключ") }
         var req: URLRequest
         var field = "text", all = false

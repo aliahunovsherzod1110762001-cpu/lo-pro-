@@ -3,7 +3,7 @@
 #include <wchar.h>
 
 typedef struct { int needSpace, capNext; } TxState;
-typedef struct { int lang;      /* 0 русский, 1 английский, 2 узбекский */
+typedef struct { int lang;      /* 0 русский, 1 английский, 2 узбекский, 3 казахский, 4 белорусский, 5 кыргызский, 6 туркменский, 7 таджикский */
                  int rich;      /* текст от онлайн-сервиса: с заглавными и знаками */
                  int digits, voiceCmds, enginePunct; } TxOpt;
 

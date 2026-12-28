@@ -234,6 +234,10 @@ struct TextTab: View {
             English: comma, period, question mark, new line, send, delete, stop.
             O‘zbekcha: vergul, nuqta, so'roq belgisi, yangi qator, yubor, o'chir.
             Қазақша: үтір, нүкте, сұрақ белгісі, жаңа жол, жібер, өшір, тоқта.
+            Беларуская: коска, кропка, пытальнік, новы радок, адправіць, выдалі, стоп.
+            Кыргызча: үтүр, чекит, суроо белгиси, жаңы сап, жөнөт, өчүр, токто.
+            Türkmençe: otur, nokat, sorag belgisi, täze setir, iber, poz, dur.
+            Тоҷикӣ: вергул, нуқта, аломати савол, сатри нав, фирист, нест кун, ист.
             """).font(.callout).fixedSize(horizontal: false, vertical: true)
             Button("Словарь и обучение…") { AppCtl.shared.showDict() }
             Spacer()
