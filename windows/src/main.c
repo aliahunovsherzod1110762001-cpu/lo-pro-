@@ -13,6 +13,8 @@
 #include "text.h"
 #include "online.h"
 #include "giga.h"
+#include "tiny.h"
+#define TIER_TEST 4   /* тестовые модели (TinyASR): в списке качества только при включённой галочке */
 #include "untar.h"
 #include <commdlg.h>
 #include <wtsapi32.h>
@@ -38,7 +40,7 @@ enum { TM_TYPE = 1, TM_HOLD, TM_ANIM, TM_TIP, TM_IDLE, TM_ECO, TM_WAV = 99 };
 /* ---------- настройки ---------- */
 typedef struct {
     int hotMod, hotVk, fixMod, fixVk, hold, autostop, mic, button, showTip, beep;
-    int lang, engine, q[8], capStart, digits, spaceBefore, voiceCmds, enginePunct, unload;
+    int lang, engine, q[8], testModels, capStart, digits, spaceBefore, voiceCmds, enginePunct, unload;
     int btnX, btnY, welcomed;
 } Cfg;
 static Cfg cfg;
@@ -65,7 +67,8 @@ static void cfg_load(void) {
     cfg.hold = ini_get(L"hold", 0); cfg.autostop = ini_get(L"autostop", 1); cfg.mic = ini_get(L"mic", -1);
     cfg.button = ini_get(L"button2", 0); cfg.showTip = ini_get(L"showTip", 1); cfg.beep = ini_get(L"beep", 1);
     cfg.lang = ini_get(L"lang", 0); cfg.engine = ini_get(L"engine", 0);
-    for (int i = 0; i < NLANG; i++) { wchar_t k[8]; swprintf(k, 8, L"q%d", i); cfg.q[i] = ini_get(k, i == 0 ? ini_get(L"model", 0) : i >= 4 ? 3 : 0); if (cfg.q[i] < 0 || cfg.q[i] > 3) cfg.q[i] = 0; }
+    for (int i = 0; i < NLANG; i++) { wchar_t k[8]; swprintf(k, 8, L"q%d", i); cfg.q[i] = ini_get(k, i == 0 ? ini_get(L"model", 0) : i >= 4 ? 3 : 0); if (cfg.q[i] < 0 || cfg.q[i] > TIER_TEST) cfg.q[i] = 0; }
+    cfg.testModels = ini_get(L"testModels", 0); if (!cfg.testModels) for (int i = 0; i < NLANG; i++) if (cfg.q[i] == TIER_TEST) cfg.q[i] = 0;
     cfg.capStart = ini_get(L"capStart", 1); cfg.digits = ini_get(L"digits", 1); cfg.spaceBefore = ini_get(L"spaceBefore", 0);
     cfg.voiceCmds = ini_get(L"voiceCmds", 1); cfg.enginePunct = ini_get(L"enginePunct", 1); cfg.unload = ini_get(L"unload", 1);
     cfg.btnX = ini_get(L"btnX", -100000); cfg.btnY = ini_get(L"btnY", -100000); cfg.welcomed = ini_get(L"welcomed2", 0);
@@ -81,7 +84,7 @@ static void cfg_save(void) {
     ini_set(L"hold", cfg.hold); ini_set(L"autostop", cfg.autostop); ini_set(L"mic", cfg.mic); ini_set(L"button2", cfg.button);
     ini_set(L"showTip", cfg.showTip); ini_set(L"beep", cfg.beep); ini_set(L"lang", cfg.lang); ini_set(L"engine", cfg.engine);
     for (int i = 0; i < NLANG; i++) { wchar_t k[8]; swprintf(k, 8, L"q%d", i); ini_set(k, cfg.q[i]); } ini_set(L"capStart", cfg.capStart); ini_set(L"digits", cfg.digits); ini_set(L"spaceBefore", cfg.spaceBefore);
-    ini_set(L"voiceCmds", cfg.voiceCmds); ini_set(L"enginePunct", cfg.enginePunct); ini_set(L"unload", cfg.unload);
+    ini_set(L"testModels", cfg.testModels); ini_set(L"voiceCmds", cfg.voiceCmds); ini_set(L"enginePunct", cfg.enginePunct); ini_set(L"unload", cfg.unload);
     ini_set(L"btnX", cfg.btnX); ini_set(L"btnY", cfg.btnY); ini_set(L"welcomed2", cfg.welcomed);
 }
 static void keys_save(void) {
@@ -230,8 +233,9 @@ static void rmtree(const wchar_t *dir) {
 }
 
 /* ---------- модели Vosk ---------- */
-enum { MK_VOSK, MK_CTC, MK_TDT };   // Vosk; GigaAM (CTC); Parakeet (TDT, сам ставит знаки)
-typedef struct { int lang, tier, kind; const wchar_t *dir, *url, *size, *name; int rich; const wchar_t *files, *page; } ModelInfo;   /* files: качаем по одному, без архива */
+enum { MK_VOSK, MK_CTC, MK_TDT, MK_TINY };   /* MK_TINY: TinyASR (тестовый режим) */   // Vosk; GigaAM (CTC); Parakeet (TDT, сам ставит знаки)
+typedef struct { int lang, tier, kind; const wchar_t *dir, *url, *size, *name; int rich; const wchar_t *files, *page, *tlang; } ModelInfo;   /* tlang: язык для TinyASR */
+#define TIER_TEST 4   /* files: качаем по одному, без архива */
 #define AC L"https://alphacephei.com/vosk/models/"
 #define SO L"https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/"
 /* GigaAM Multilingual v2 (Сбер, MIT, 21 язык): одна модель на узбекский и казахский, сама ставит знаки и заглавные */
@@ -239,6 +243,9 @@ typedef struct { int lang, tier, kind; const wchar_t *dir, *url, *size, *name; i
 #define ML2URL L"https://huggingface.co/Gramjr/GigaAM-Multilingual-v2-sherpa-onnx/resolve/6e65549410d0638bb58e03bdb19a282a0f5de644/"
 #define ML2FILES L"encoder.int8.onnx|decoder.onnx|joiner.onnx|tokens.txt"
 #define ML2PAGE L"https://huggingface.co/Gramjr/GigaAM-Multilingual-v2-sherpa-onnx/tree/main"
+/* TinyASR (Telegram, Apache-2.0): модель ~35 МБ на группу языков; файлы .tzf.gz + общий silero_vad.onnx.gz */
+#define TA L"https://raw.githubusercontent.com/dkaraush/tinyasr/c2e03f26442ab2e4b9e14c3919a85eede2f86d84/models/"
+#define TAPAGE L"https://github.com/dkaraush/tinyasr"
 static const ModelInfo MODELS[] = {
     { 0, 0, MK_VOSK, L"vosk-model-small-ru-0.22", AC L"vosk-model-small-ru-0.22.zip", L"45 МБ", L"Быстрое (встроено)" },
     { 0, 1, MK_VOSK, L"vosk-model-ru-0.42", AC L"vosk-model-ru-0.42.zip", L"1,8 ГБ", L"Точное: Vosk (1,8 ГБ)" },
@@ -269,6 +276,14 @@ static const ModelInfo MODELS[] = {
     { 5, 3, MK_TDT, ML2DIR, ML2URL, L"790 МБ", L"Лучшее: GigaAM Multilingual v2 (790 МБ) — советую", 1, ML2FILES, ML2PAGE },
     { 6, 3, MK_TDT, ML2DIR, ML2URL, L"790 МБ", L"Лучшее: GigaAM Multilingual v2 (790 МБ)", 1, ML2FILES, ML2PAGE },
     { 7, 3, MK_TDT, ML2DIR, ML2URL, L"790 МБ", L"Лучшее: GigaAM Multilingual v2 (790 МБ) — советую", 1, ML2FILES, ML2PAGE },
+    { 0, TIER_TEST, MK_TINY, L"tinyasr-en-ru-uk", TA L"en-ru-uk.tzf.gz", L"34 МБ", L"Тест: TinyASR от Telegram (34 МБ)", 1, NULL, TAPAGE, L"ru" },
+    { 1, TIER_TEST, MK_TINY, L"tinyasr-en-ru-uk", TA L"en-ru-uk.tzf.gz", L"34 МБ", L"Тест: TinyASR от Telegram (34 МБ)", 1, NULL, TAPAGE, L"en" },
+    { 2, TIER_TEST, MK_TINY, L"tinyasr-uz", TA L"uz.tzf.gz", L"35 МБ", L"Тест: TinyASR от Telegram (35 МБ)", 1, NULL, TAPAGE, L"uz-Latin-Russian" },
+    { 3, TIER_TEST, MK_TINY, L"tinyasr-kk-ky", TA L"kk-ky.tzf.gz", L"38 МБ", L"Тест: TinyASR от Telegram (38 МБ)", 1, NULL, TAPAGE, L"kk" },
+    { 4, TIER_TEST, MK_TINY, L"tinyasr-be", TA L"be.tzf.gz", L"37 МБ", L"Тест: TinyASR от Telegram (37 МБ)", 1, NULL, TAPAGE, L"be" },
+    { 5, TIER_TEST, MK_TINY, L"tinyasr-kk-ky", TA L"kk-ky.tzf.gz", L"38 МБ", L"Тест: TinyASR от Telegram (38 МБ)", 1, NULL, TAPAGE, L"ky" },
+    { 6, TIER_TEST, MK_TINY, L"tinyasr-tk", TA L"tk.tzf.gz", L"37 МБ", L"Тест: TinyASR от Telegram (37 МБ)", 1, NULL, TAPAGE, L"tk" },
+    { 7, TIER_TEST, MK_TINY, L"tinyasr-tg", TA L"tg.tzf.gz", L"37 МБ", L"Тест: TinyASR от Telegram (37 МБ)", 1, NULL, TAPAGE, L"tg" },
 };
 #define M_GIGA2 4    /* GigaAM v2: больше не предлагаем, но если уже скачана, работает вместо v3 без знаков, пока та не скачана */
 #define M_GIGA3 11
@@ -279,7 +294,9 @@ static const ModelInfo MODELS[] = {
 #define NMODELS (int)(sizeof MODELS / sizeof *MODELS)
 static void models_root(wchar_t *out) { if (modelsDir[0]) wcscpy(out, modelsDir); else swprintf(out, MAX_PATH, L"%ls\\models", dirLocal); }
 static int model_files_in(int i, const wchar_t *d) {
-    wchar_t f[MAX_PATH]; swprintf(f, MAX_PATH, MODELS[i].kind == MK_CTC ? L"%ls\\model.int8.onnx" : MODELS[i].kind == MK_TDT ? L"%ls\\encoder.int8.onnx" : L"%ls\\am\\final.mdl", d);
+    wchar_t f[MAX_PATH];
+    if (MODELS[i].kind == MK_TINY) { swprintf(f, MAX_PATH, L"%ls\\silero_vad.onnx", d); if (GetFileAttributesW(f) == INVALID_FILE_ATTRIBUTES) return 0; swprintf(f, MAX_PATH, L"%ls\\model.tzf", d); return GetFileAttributesW(f) != INVALID_FILE_ATTRIBUTES; }
+    swprintf(f, MAX_PATH, MODELS[i].kind == MK_CTC ? L"%ls\\model.int8.onnx" : MODELS[i].kind == MK_TDT ? L"%ls\\encoder.int8.onnx" : L"%ls\\am\\final.mdl", d);
     if (GetFileAttributesW(f) == INVALID_FILE_ATTRIBUTES) return 0;
     if (MODELS[i].files) {   // модель из отдельных файлов: нужны все (без tokens.txt она не запустится)
         wchar_t list[256]; wcsncpy(list, MODELS[i].files, 255); list[255] = 0;
@@ -358,25 +375,27 @@ static void job_add(short *pcm, int n, wchar_t *fallback, int engine) {
     EnterCriticalSection(&jobLock); if (jobTail) jobTail->next = j; else jobHead = j; jobTail = j; LeaveCriticalSection(&jobLock);
     InterlockedIncrement(&pending); SetEvent(evJob);
 }
-static void *giga; static DWORD gigaUse; static int gigaIdx = -1;
+static void *giga; static DWORD gigaUse; static int gigaIdx = -1, gigaTiny;   /* giga: открытая модель sherpa-onnx или TinyASR (gigaTiny) */
+static void eng_close(void) { if (!giga) return; if (gigaTiny) tiny_close(giga); else giga_close(giga); giga = NULL; gigaIdx = -1; }
 static volatile LONG dropModels;   /* просьба выгрузить модели: их папку переносят */
 static DWORD WINAPI online_worker(void *u) {
     (void)u; SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
     for (;;) {
         DWORD wr = WaitForSingleObject(evJob, 60000);
-        if (dropModels && giga) { giga_close(giga); giga = NULL; gigaIdx = -1; }
+        if (dropModels && giga) eng_close();
         if (wr == WAIT_TIMEOUT) {   // GigaAM выгружаем из памяти, если долго не нужен
-            int mins = UNLOADS[cfg.unload]; DWORD lim = unloadTestSec ? (DWORD)unloadTestSec * 1000 : (DWORD)mins * 60000; if (giga && mins && GetTickCount() - gigaUse > lim) { giga_close(giga); giga = NULL; if (!model) mem_trim(); }
+            int mins = UNLOADS[cfg.unload]; DWORD lim = unloadTestSec ? (DWORD)unloadTestSec * 1000 : (DWORD)mins * 60000; if (giga && mins && GetTickCount() - gigaUse > lim) { eng_close(); if (!model) mem_trim(); }
             continue; }
         for (;;) {
             EnterCriticalSection(&jobLock); Job *j = jobHead; if (j) { jobHead = j->next; if (!jobHead) jobTail = NULL; } LeaveCriticalSection(&jobLock);
             if (!j) break;
             int e = j->engine; wchar_t *text = NULL, err[400] = L"";
             if (e < 0) {
-                if (giga && gigaIdx != j->midx) { giga_close(giga); giga = NULL; }
+                if (giga && gigaIdx != j->midx) eng_close();
                 if (!giga) { wchar_t d[MAX_PATH]; model_dir(j->midx, d); SYSTEM_INFO si; GetSystemInfo(&si); int nc = (int)si.dwNumberOfProcessors, th = nc <= 4 ? nc / 2 : nc - 2; if (th < 1) th = 1; if (th > 4) th = 4; { wchar_t e[8]; if (GetEnvironmentVariableW(L"DIKT_THREADS", e, 8)) th = _wtoi(e); }
-                    DWORD t0 = GetTickCount(); giga = giga_lib(dirExe) ? giga_open(d, th, MODELS[j->midx].kind == MK_TDT) : NULL; gigaIdx = j->midx; logf_("local open %d %p %lu ms", j->midx, giga, GetTickCount() - t0); }
-                if (giga) { DWORD t0 = GetTickCount(); text = giga_run(giga, j->pcm, j->n); logf_("giga %d samples in %lu ms", j->n, GetTickCount() - t0); gigaUse = GetTickCount(); }
+                    DWORD t0 = GetTickCount(); gigaTiny = MODELS[j->midx].kind == MK_TINY; wchar_t te[300] = L"";
+                    giga = gigaTiny ? tiny_open(d, MODELS[j->midx].tlang, th, te, 300) : giga_lib(dirExe) ? giga_open(d, th, MODELS[j->midx].kind == MK_TDT) : NULL; gigaIdx = j->midx; if (te[0]) logf_("tinyasr: %ls", te); logf_("local open %d %p %lu ms", j->midx, giga, GetTickCount() - t0); }
+                if (giga) { DWORD t0 = GetTickCount(); text = gigaTiny ? tiny_run(giga, j->pcm, j->n) : giga_run(giga, j->pcm, j->n); logf_("giga %d samples in %lu ms", j->n, GetTickCount() - t0); gigaUse = GetTickCount(); }
                 if (text) { post_text(WM_FINAL, MODELS[j->midx].rich, text);   /* английский Parakeet сам ставит знаки */ free(j->fallback); }
                 else { if (!InterlockedExchange(&errShown, 1)) PostMessageW(hMain, WM_ONERR, 1, (LPARAM)_wcsdup(L"Модель не запустилась: скачай её ещё раз в настройках")); post_text(WM_FINAL, 0, j->fallback); }
             } else {
@@ -407,7 +426,7 @@ static void listen_session(void) {
         want = 0; }
     if (online) want = model_ok(fast) ? fast : 0;                           // онлайн: Vosk только слушает, где кончаются фразы
     else if (MODELS[want].kind != MK_VOSK) {                                // GigaAM / Parakeet пишут фразы, Vosk слушает паузы
-        if (giga_lib(dirExe)) { online = 1; jobEngine = -1; jobModel = want; } want = model_ok(fast) ? fast : 0; }
+        if (MODELS[want].kind == MK_TINY || giga_lib(dirExe)) { online = 1; jobEngine = -1; jobModel = want; } want = model_ok(fast) ? fast : 0; }
     if (!model_ok(want)) {
         if (!online) { post_err(L"Для этого языка нужно скачать модель: Настройки → Распознавание → «Скачать». Или выбери онлайн-сервис."); wantListen = 0; CloseHandle(ev); return; }
         want = 0;   // онлайн: русская модель нужна только чтобы понять, где кончилась фраза
@@ -772,11 +791,52 @@ static int dl_http(const wchar_t *src, const wchar_t *part, long long minB) {   
 out:
     InternetCloseHandle(url); InternetCloseHandle(net); CloseHandle(f); return ok;
 }
+/* распаковка .gz (заголовок gzip + deflate) через miniz */
+static int gunzip_file(const wchar_t *src, const wchar_t *dst, volatile LONG *cancel) {
+    FILE *in = _wfopen(src, L"rb"); if (!in) return 0;
+    FILE *out = _wfopen(dst, L"wb"); if (!out) { fclose(in); return 0; }
+    unsigned char h[10]; int ok = fread(h, 1, 10, in) == 10 && h[0] == 0x1f && h[1] == 0x8b && h[2] == 8;
+    if (ok && (h[3] & 4)) { int a = fgetc(in), b = fgetc(in); fseek(in, a | (b << 8), SEEK_CUR); }   // FEXTRA
+    if (ok && (h[3] & 8)) { int c; while ((c = fgetc(in)) > 0) ; }                                   // FNAME
+    if (ok && (h[3] & 16)) { int c; while ((c = fgetc(in)) > 0) ; }                                  // FCOMMENT
+    if (ok && (h[3] & 2)) { fgetc(in); fgetc(in); }                                                   // FHCRC
+    mz_stream z; memset(&z, 0, sizeof z);
+    if (ok) ok = mz_inflateInit2(&z, -MZ_DEFAULT_WINDOW_BITS) == MZ_OK;
+    static unsigned char ib[1 << 16], ob[1 << 18]; int r = MZ_OK;
+    while (ok && r != MZ_STREAM_END && !(cancel && *cancel)) {
+        if (!z.avail_in) { z.avail_in = (unsigned)fread(ib, 1, sizeof ib, in); z.next_in = ib; if (!z.avail_in) { ok = 0; break; } }
+        z.next_out = ob; z.avail_out = sizeof ob;
+        r = mz_inflate(&z, MZ_NO_FLUSH); if (r != MZ_OK && r != MZ_STREAM_END) { ok = 0; break; }
+        size_t got = sizeof ob - z.avail_out; if (got && fwrite(ob, 1, got, out) != got) ok = 0;
+    }
+    if (cancel && *cancel) ok = 0;
+    mz_inflateEnd(&z); fclose(in); if (fclose(out)) ok = 0;
+    if (!ok) DeleteFileW(dst);
+    return ok && r == MZ_STREAM_END;
+}
 static DWORD WINAPI download(void *u) {
     int i = (int)(INT_PTR)u; wchar_t md[MAX_PATH], part[MAX_PATH], src[MAX_PATH]; dlErr[0] = 0;
     models_root(md); SHCreateDirectoryExW(0, md, 0);
     int bz = wcsstr(MODELS[i].url, L".tar.bz2") != NULL, ok, fromFile = dlFile[0] != 0;
     swprintf(part, MAX_PATH, L"%ls\\%ls.%ls.part", md, MODELS[i].dir, bz ? L"tar.bz2" : L"zip");
+    if (MODELS[i].kind == MK_TINY) {   // TinyASR: модель .tzf.gz и общий silero_vad.onnx.gz, распаковываем gzip
+        wchar_t d[MAX_PATH]; swprintf(d, MAX_PATH, L"%ls\\%ls", md, MODELS[i].dir); CreateDirectoryW(d, 0); ok = 1;
+        static const wchar_t *NAMES[2] = { L"model.tzf", L"silero_vad.onnx" };
+        for (int k = 0; k < 2 && ok && !dlCancel; k++) {
+            wchar_t dst[MAX_PATH], gz[MAX_PATH], url[1024]; swprintf(dst, MAX_PATH, L"%ls\\%ls", d, NAMES[k]);
+            if (GetFileAttributesW(dst) != INVALID_FILE_ATTRIBUTES) continue;
+            swprintf(gz, MAX_PATH, L"%ls.gz.part", dst);
+            if (k == 0 && fromFile) { wcscpy(gz, dlFile); dlFile[0] = 0; }
+            else { if (k == 0) wcscpy(url, MODELS[i].url); else swprintf(url, 1024, L"%lssilero_vad.onnx.gz", TA); ok = dl_http(url, gz, k ? 100000 : 1000000); }
+            if (ok) { PostMessageW(hMain, WM_DLPROG, 101, 0); wchar_t tmp[MAX_PATH]; swprintf(tmp, MAX_PATH, L"%ls.tmp", dst);
+                ok = gunzip_file(gz, tmp, &dlCancel) && MoveFileExW(tmp, dst, MOVEFILE_REPLACE_EXISTING); DeleteFileW(tmp);
+                if (!ok && !dlCancel) wcscpy(dlErr, L"Не получилось распаковать модель: файл повреждён или на диске мало места. Нажми «Ещё раз».");
+                if (ok && !fromFile) DeleteFileW(gz); else if (ok && k) DeleteFileW(gz); }
+        }
+        if (ok && !model_ok(i)) { ok = 0; if (!dlErr[0]) wcscpy(dlErr, L"Файлы скачались, но модель не найдена. Нажми «Ещё раз»."); }
+        dl_log(L"%ls: %ls %ls", MODELS[i].dir, ok ? L"готово" : L"ошибка", dlErr);
+        dlRun = 0; PostMessageW(hMain, WM_DLPROG, ok ? 200 : dlCancel ? 202 : 201, 0); return 0;
+    }
     if (MODELS[i].files) {   // модель из отдельных файлов: качаем каждый прямо в папку модели
         wchar_t d[MAX_PATH], list[256], *ctx = NULL; swprintf(d, MAX_PATH, L"%ls\\%ls", md, MODELS[i].dir); CreateDirectoryW(d, 0);
         wcsncpy(list, MODELS[i].files, 255); list[255] = 0; ok = 1;
@@ -831,7 +891,7 @@ static void dl_start(int i) { if (dlRun) return; dlRun = 1; dlCancel = 0; dlIdx 
 enum { ID_TAB = 100, ID_HK, ID_FIXHK, ID_HKERR, ID_MODE, ID_STOP, ID_MIC, ID_AUTO, ID_BTN = 110, ID_TIPS, ID_BEEP,
        ID_LANG = 120, ID_ENG, ID_QUAL, ID_MSTAT, ID_DL, ID_KEY, ID_KEYL, ID_EXTRA, ID_EXTRAL, ID_MODEL, ID_MODELL, ID_TEST, ID_HELP, ID_PRIV, ID_QUALL,
        ID_CAP = 140, ID_DIG, ID_SPC, ID_VCMD, ID_EPUN, ID_DICT, ID_CMDS,
-       ID_DLFILE = 150, ID_DLLINK, ID_GH = 170, ID_TG, ID_UNL = 160, ID_FOLDER, ID_RESET, ID_UNINST, ID_ABOUT, ID_MDIR, ID_MDIRL, ID_TEXT = 201, ID_LEARN };
+       ID_DLFILE = 150, ID_DLLINK, ID_GH = 170, ID_TG, ID_UNL = 160, ID_FOLDER, ID_RESET, ID_UNINST, ID_ABOUT, ID_MDIR, ID_MDIRL, ID_TESTM, ID_TEXT = 201, ID_LEARN };
 typedef struct { HWND h; int page, cond; } Ctl;
 static Ctl ctls[120]; static int nctl, curPage, testing;
 enum { C_ALL, C_OFF, C_ON, C_KEY, C_EXTRA, C_MODEL };
@@ -907,7 +967,7 @@ static void models_move(HWND w) {
 }
 static void qual_fill(void) {
     HWND c = GetDlgItem(hSet, ID_QUAL); SendMessageW(c, CB_RESETCONTENT, 0, 0); int sel = 0;
-    for (int t = 0; t < 4; t++) { int i = model_find(cfg.lang, t); if (i < 0) continue;
+    for (int t = 0; t <= TIER_TEST; t++) { int i = model_find(cfg.lang, t); if (i < 0 || (t == TIER_TEST && !cfg.testModels)) continue;
         int k = (int)SendMessageW(c, CB_ADDSTRING, 0, (LPARAM)MODELS[i].name); SendMessageW(c, CB_SETITEMDATA, k, t); if (t == cfg.q[cfg.lang]) sel = k; }
     SendMessageW(c, CB_SETCURSEL, sel, 0); SendMessageW(c, CB_SETDROPPEDWIDTH, S(400), 0);
 }
@@ -943,6 +1003,8 @@ static void model_status(void) {
     if (cfg.engine) wcscpy(s, ONLINE[cfg.engine].help);
     else if (!ok) swprintf(s, 400, L"Эту модель (%ls) нужно скачать один раз.%ls Если не скачивается: «Ссылка» откроет её в браузере, потом нажми «Из файла…».", MODELS[i].size,
         i == M_GIGA3 && model_ok(M_GIGA2) ? L" Пока работает GigaAM v2, она уже скачана." : i == M_GIGA4 && model_ok(M_GIGA3P) ? L" Пока работает GigaAM v3, она уже скачана." : i == M_ML2UZ && model_ok(M_UZ600) ? L" Пока работает GigaAM Uzbek, она уже скачана." : MODELS[i].tier && model_ok(model_find(cfg.lang, 0)) ? L" Пока будет работать быстрая." : L"");
+    else if (MODELS[i].kind == MK_TINY) wcscpy(s, L"Тестовая модель TinyASR от Telegram (лицензия Apache 2.0): маленькая и быстрая, сама ставит знаки и заглавные. "
+        L"Без интернета. Пока проверяем, насколько хорошо она пишет: сравни с другими моделями.");
     else wcscpy(s, ABOUT[i]);
     SetDlgItemTextW(hSet, ID_MSTAT, s);
     SetDlgItemTextW(hSet, ID_DL, cfg.engine ? L"Проверить" : L"Скачать"); (void)ok;
@@ -1037,6 +1099,7 @@ static LRESULT CALLBACK set_proc(HWND w, UINT m, WPARAM wp, LPARAM lp) {
         label(w, 1, 0, L"Папка для моделей", 24, y, 372, 20, -1);
         { wchar_t r[MAX_PATH]; models_root(r); HWND pl = label(w, 1, 0, r, 24, y + 24, 372, 20, ID_MDIRL); SetWindowLongW(pl, GWL_STYLE, GetWindowLongW(pl, GWL_STYLE) | SS_PATHELLIPSIS); }
         ctl(w, 1, 0, L"BUTTON", L"Изменить…", WS_TABSTOP, 410, y + 4, 100, 30, ID_MDIR);
+        check(w, 1, L"Тестовые модели (TinyASR от Telegram)", y + 60, ID_TESTM, cfg.testModels);
         /* Текст */
         y = 50;
         check(w, 2, L"Начинать с заглавной буквы", y, ID_CAP, cfg.capStart); y += 28;
@@ -1110,6 +1173,8 @@ static LRESULT CALLBACK set_proc(HWND w, UINT m, WPARAM wp, LPARAM lp) {
             if (id == ID_CAP) cfg.capStart = IsDlgButtonChecked(w, id); if (id == ID_DIG) cfg.digits = IsDlgButtonChecked(w, id);
             if (id == ID_SPC) cfg.spaceBefore = IsDlgButtonChecked(w, id); if (id == ID_VCMD) cfg.voiceCmds = IsDlgButtonChecked(w, id);
             if (id == ID_EPUN) cfg.enginePunct = IsDlgButtonChecked(w, id);
+            if (id == ID_TESTM) { cfg.testModels = IsDlgButtonChecked(w, id); if (!cfg.testModels) for (int i = 0; i < NLANG; i++) if (cfg.q[i] == TIER_TEST) cfg.q[i] = 0;
+                cfg_save(); qual_fill(); model_status(); set_vis(); }
             if (id == ID_DICT) show_dict();
             if (id == ID_DL && cfg.engine) { if (!testing) { read_online_fields(); testing = 1; SetDlgItemTextW(w, ID_MSTAT, L"Проверяю…"); CloseHandle(CreateThread(0, 0, test_thread, 0, 0, 0)); } return 0; }
             if (id == ID_DL) { if (dlRun) dlCancel = 1; else { dl_start(cur_model()); SetDlgItemTextW(w, ID_DL, L"Отменить"); SetDlgItemTextW(w, ID_MSTAT, L"Подключаюсь…"); set_vis(); } }
@@ -1326,6 +1391,10 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE hp, LPWSTR cmdLine, int show) {
     for (int i = 1; i < argc; i++) {
         if (!wcscmp(argv[i], L"--uninstall") && !packaged) return uninstall();
         if (!wcscmp(argv[i], L"--tray")) tray = 1;
+        if (!wcscmp(argv[i], L"--download") && i + 1 < argc) {   /* для проверки: скачать модель N без окна */
+            cfg_load(); dlRun = 1; download((void *)(INT_PTR)_wtoi(argv[++i]));
+            wchar_t lp[MAX_PATH]; swprintf(lp, MAX_PATH, L"%ls\\test.log", dirData); FILE *f = _wfopen(lp, L"w, ccs=UTF-8");
+            if (f) { fwprintf(f, L"download %ls ok=%d err=%ls\n", argv[i], model_ok(_wtoi(argv[i])), dlErr); fclose(f); } return 0; }
         if (!wcscmp(argv[i], L"--wav") && i + 1 < argc) { wavTest = argv[++i]; wchar_t lp[MAX_PATH]; swprintf(lp, MAX_PATH, L"%ls\\test.log", dirData); dbg = _wfopen(lp, L"w"); }
     }
     HANDLE mx = CreateMutexW(0, TRUE, L"Local\\LoProDiktovka");
