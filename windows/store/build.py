@@ -7,6 +7,7 @@ app = pathlib.Path('/home/claude/dik2/app'); out = pathlib.Path('/home/claude/st
 root = pathlib.Path('/home/claude/store/pkgroot')
 shutil.rmtree(root, ignore_errors=True); root.mkdir()
 shutil.copytree(app, root / 'App', ignore=shutil.ignore_patterns('*.txt', '*.wav', '*.log'))
+shutil.copy('/home/claude/dik2/licenses-tinyasr.txt', root / 'App' / 'THIRD-PARTY-NOTICES-TinyASR.txt')   # лицензии TinyASR и Silero VAD
 subprocess.run([sys.executable, str(here / 'assets.py'), str(root)], check=True)
 x = lambda s: s.replace('&', '&amp;').replace('<', '&lt;').replace('>', '&gt;').replace('"', '&quot;')
 NAME = 'Lo Pro Аудиоклавиатура'

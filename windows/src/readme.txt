@@ -26,6 +26,8 @@ Telegram: https://t.me/loproprogram
   Где хранить модели: Настройки → Распознавание → «Папка для моделей» (можно выбрать другой диск,
   уже скачанные модели программа перенесёт сама).
   Если модель не скачивается: кнопка «Ссылка» откроет её в браузере, потом «Из файла…».
+  Тестовые модели: галочка «Тестовые модели (TinyASR от Telegram)» добавляет в «Качество» маленькие модели TinyASR
+  (34–38 МБ) для всех языков программы. Они ещё проверяются.
 Онлайн (по желанию, нужен свой ключ): OpenAI, Groq, Google Cloud, Яндекс SpeechKit, Microsoft Azure, свой сервер.
 
 Команды голосом: запятая, точка, вопросительный знак, новая строка, тире… Отдельной фразой: «отправить», «удали», «стоп».
@@ -34,3 +36,4 @@ Telegram: https://t.me/loproprogram
 Журнал скачиваний: %APPDATA%\Diktovka\download.log
 
 Распознавание: Vosk (Apache 2.0), GigaAM v2, v3, v4 и Multilingual v2 (MIT; экспорт для sherpa-onnx — Gramjr), GigaAM Uzbek (Rustam / Clarion: только некоммерческое использование, экспорт Alex13), Parakeet (CC-BY-4.0), sherpa-onnx (Apache 2.0), ONNX Runtime (MIT), bzip2 (BSD).
+TinyASR от Telegram (Apache 2.0; узбекская модель сделана вместе с kotib.ai), модели обучены на YODAS v3 (ESPnet, CC BY 3.0), Silero VAD (MIT). Полные тексты — в файле «Лицензии TinyASR.txt».
