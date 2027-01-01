@@ -6,3 +6,10 @@ typedef struct { const wchar_t *key, *region, *url, *model; int lang; } OnlineCf
 int online_recognize(int engine, const short *pcm, int samples, const OnlineCfg *c, wchar_t **text, wchar_t *err, int errcap);
 void key_encrypt(const wchar_t *plain, wchar_t *hex, int cap);
 void key_decrypt(const wchar_t *hex, wchar_t *plain, int cap);
+
+/* перевод фраз (тестовый режим) */
+typedef struct { const wchar_t *name; const char *iso, *deepl, *eng; } TrLang;
+typedef struct { const wchar_t *name; int llm; const wchar_t *model; } TrService;
+extern const TrLang TR_LANGS[]; extern const int TR_LANGS_N;
+extern const TrService TR_SERVICES[]; extern const int TR_SERVICES_N;
+int online_translate(int svc, const wchar_t *key, const wchar_t *model, const wchar_t *text, int to, wchar_t **out, wchar_t *err, int errcap);

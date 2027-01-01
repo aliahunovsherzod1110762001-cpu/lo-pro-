@@ -45,6 +45,8 @@ typedef struct {
 } Cfg;
 static Cfg cfg;
 static wchar_t keys[8][300], region[64], srvUrl[512], models[8][96];
+/* перевод фраз (тестовый режим): включён, куда, чем, ключи и модели по сервисам */
+static int trOn, trTo, trSvc; static wchar_t trKeys[8][300], trModels[8][96];
 static const int STOPS[] = { 3, 5, 10, 0 };
 static const int UNLOADS[] = { 5, 10, 30, 0 };
 static const wchar_t *LANGS[] = { L"Русский", L"English", L"O‘zbekcha", L"Қазақша", L"Беларуская", L"Кыргызча", L"Türkmençe", L"Тоҷикӣ" };
@@ -77,6 +79,10 @@ static void cfg_load(void) {
     for (int e = 1; e < ONLINE_N; e++) { wchar_t k[16], h[1200]; swprintf(k, 16, L"key%d", e); ini_gets(k, h, 1200); key_decrypt(h, keys[e], 300);
         swprintf(k, 16, L"modelName%d", e); ini_gets(k, models[e], 96); }
     ini_gets(L"region", region, 64); ini_gets(L"server", srvUrl, 512);
+    trOn = ini_get(L"trOn", 0); trTo = ini_get(L"trTo", 0); trSvc = ini_get(L"trSvc", 0);
+    if (trTo < 0 || trTo >= TR_LANGS_N) trTo = 0; if (trSvc < 0 || trSvc >= TR_SERVICES_N) trSvc = 0;
+    for (int e = 0; e < TR_SERVICES_N; e++) { wchar_t k[16], h[1200]; swprintf(k, 16, L"trKey%d", e); ini_gets(k, h, 1200); key_decrypt(h, trKeys[e], 300);
+        swprintf(k, 16, L"trModel%d", e); ini_gets(k, trModels[e], 96); }
     ini_gets(L"modelsDir", modelsDir, MAX_PATH); { size_t L = wcslen(modelsDir); while (L > 3 && modelsDir[L - 1] == L'\\') modelsDir[--L] = 0; }
 }
 static void cfg_save(void) {
@@ -91,6 +97,9 @@ static void keys_save(void) {
     for (int e = 1; e < ONLINE_N; e++) { wchar_t k[16], h[1200]; swprintf(k, 16, L"key%d", e); key_encrypt(keys[e], h, 1200); ini_sets(k, h);
         swprintf(k, 16, L"modelName%d", e); ini_sets(k, models[e]); }
     ini_sets(L"region", region); ini_sets(L"server", srvUrl);
+    ini_set(L"trOn", trOn); ini_set(L"trTo", trTo); ini_set(L"trSvc", trSvc);
+    for (int e = 0; e < TR_SERVICES_N; e++) { wchar_t k[16], h[1200]; swprintf(k, 16, L"trKey%d", e); key_encrypt(trKeys[e], h, 1200); ini_sets(k, h);
+        swprintf(k, 16, L"trModel%d", e); ini_sets(k, trModels[e]); }
 }
 /* ---------- Microsoft Store (MSIX) ----------
    Из магазина программа стоит в пакете: папка программы только для чтения, а автозапуск включает Windows по задаче
@@ -378,11 +387,26 @@ static void job_add(short *pcm, int n, wchar_t *fallback, int engine) {
 static void *giga; static DWORD gigaUse; static int gigaIdx = -1, gigaTiny;   /* giga: открытая модель sherpa-onnx или TinyASR (gigaTiny) */
 static void eng_close(void) { if (!giga) return; if (gigaTiny) tiny_close(giga); else giga_close(giga); giga = NULL; gigaIdx = -1; }
 static volatile LONG dropModels;   /* просьба выгрузить модели: их папку переносят */
+/* Сколько потоков дать модели: все ядра, но не больше 6 (поток распознавания идёт с пониженным приоритетом,
+   поэтому остальным программам это почти не мешает, а фраза распознаётся заметно быстрее) */
+static int eng_threads(void) {
+    SYSTEM_INFO si; GetSystemInfo(&si); int nc = (int)si.dwNumberOfProcessors, th = nc <= 4 ? nc : nc - 2;
+    if (th < 1) th = 1; if (th > 6) th = 6; { wchar_t e[8]; if (GetEnvironmentVariableW(L"DIKT_THREADS", e, 8)) th = _wtoi(e); }
+    return th;
+}
+static void eng_open(int midx) {
+    wchar_t d[MAX_PATH]; model_dir(midx, d); int th = eng_threads();
+    DWORD t0 = GetTickCount(); gigaTiny = MODELS[midx].kind == MK_TINY; wchar_t te[300] = L"";
+    giga = gigaTiny ? tiny_open(d, MODELS[midx].tlang, th, te, 300) : giga_lib(dirExe) ? giga_open(d, th, MODELS[midx].kind == MK_TDT) : NULL;
+    gigaIdx = midx; gigaUse = GetTickCount(); if (te[0]) logf_("tinyasr: %ls", te); logf_("local open %d %p %lu ms (%d потоков)", midx, giga, GetTickCount() - t0, th);
+}
+static volatile LONG warmIdx = -1;   /* модель, которую надо загрузить заранее: пока ты говоришь первую фразу */
 static DWORD WINAPI online_worker(void *u) {
     (void)u; SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
     for (;;) {
         DWORD wr = WaitForSingleObject(evJob, 60000);
         if (dropModels && giga) eng_close();
+        { LONG w = InterlockedExchange(&warmIdx, -1); if (w >= 0 && !dropModels && (!giga || gigaIdx != w)) { if (giga) eng_close(); eng_open(w); } }
         if (wr == WAIT_TIMEOUT) {   // GigaAM выгружаем из памяти, если долго не нужен
             int mins = UNLOADS[cfg.unload]; DWORD lim = unloadTestSec ? (DWORD)unloadTestSec * 1000 : (DWORD)mins * 60000; if (giga && mins && GetTickCount() - gigaUse > lim) { eng_close(); if (!model) mem_trim(); }
             continue; }
@@ -392,9 +416,7 @@ static DWORD WINAPI online_worker(void *u) {
             int e = j->engine; wchar_t *text = NULL, err[400] = L"";
             if (e < 0) {
                 if (giga && gigaIdx != j->midx) eng_close();
-                if (!giga) { wchar_t d[MAX_PATH]; model_dir(j->midx, d); SYSTEM_INFO si; GetSystemInfo(&si); int nc = (int)si.dwNumberOfProcessors, th = nc <= 4 ? nc / 2 : nc - 2; if (th < 1) th = 1; if (th > 4) th = 4; { wchar_t e[8]; if (GetEnvironmentVariableW(L"DIKT_THREADS", e, 8)) th = _wtoi(e); }
-                    DWORD t0 = GetTickCount(); gigaTiny = MODELS[j->midx].kind == MK_TINY; wchar_t te[300] = L"";
-                    giga = gigaTiny ? tiny_open(d, MODELS[j->midx].tlang, th, te, 300) : giga_lib(dirExe) ? giga_open(d, th, MODELS[j->midx].kind == MK_TDT) : NULL; gigaIdx = j->midx; if (te[0]) logf_("tinyasr: %ls", te); logf_("local open %d %p %lu ms", j->midx, giga, GetTickCount() - t0); }
+                if (!giga) eng_open(j->midx);
                 if (giga) { DWORD t0 = GetTickCount(); text = gigaTiny ? tiny_run(giga, j->pcm, j->n) : giga_run(giga, j->pcm, j->n); logf_("giga %d samples in %lu ms", j->n, GetTickCount() - t0); gigaUse = GetTickCount(); }
                 if (text) { post_text(WM_FINAL, MODELS[j->midx].rich, text);   /* английский Parakeet сам ставит знаки */ free(j->fallback); }
                 else { if (!InterlockedExchange(&errShown, 1)) PostMessageW(hMain, WM_ONERR, 1, (LPARAM)_wcsdup(L"Модель не запустилась: скачай её ещё раз в настройках")); post_text(WM_FINAL, 0, j->fallback); }
@@ -426,7 +448,8 @@ static void listen_session(void) {
         want = 0; }
     if (online) want = model_ok(fast) ? fast : 0;                           // онлайн: Vosk только слушает, где кончаются фразы
     else if (MODELS[want].kind != MK_VOSK) {                                // GigaAM / Parakeet пишут фразы, Vosk слушает паузы
-        if (MODELS[want].kind == MK_TINY || giga_lib(dirExe)) { online = 1; jobEngine = -1; jobModel = want; } want = model_ok(fast) ? fast : 0; }
+        if (MODELS[want].kind == MK_TINY || giga_lib(dirExe)) { online = 1; jobEngine = -1; jobModel = want;
+            if (!giga || gigaIdx != want) { InterlockedExchange(&warmIdx, want); SetEvent(evJob); } }   /* грузим модель, пока ты говоришь */ want = model_ok(fast) ? fast : 0; }
     if (!model_ok(want)) {
         if (!online) { post_err(L"Для этого языка нужно скачать модель: Настройки → Распознавание → «Скачать». Или выбери онлайн-сервис."); wantListen = 0; CloseHandle(ev); return; }
         want = 0;   // онлайн: русская модель нужна только чтобы понять, где кончилась фраза
@@ -628,6 +651,37 @@ static void start_listen(void) {
 static void stop_listen(void) { if (!wantListen) return; wantListen = 0; SetEvent(evWake); beep(0); }
 static void toggle(void) { if (wantListen) stop_listen(); else start_listen(); }
 
+/* ---------- перевод фраз (тестовый режим): фразы идут в сервис по очереди, порядок сохраняется ---------- */
+typedef struct TrJob { struct TrJob *next; wchar_t *text; HWND fg; int space; } TrJob;
+static TrJob *trHead, *trTail; static CRITICAL_SECTION trLock; static HANDLE evTr; static volatile LONG trErrShown;
+#define WM_TRDONE (WM_APP + 40)
+static void type_out(HWND fg, wchar_t *out, int n, int cmd);
+static void tr_add(const wchar_t *out, int n, HWND fg) {
+    TrJob *j = calloc(1, sizeof *j); int sp = n && out[0] == L' '; j->space = sp; j->fg = fg;
+    j->text = malloc((n + 1) * 2); memcpy(j->text, out + sp, (n - sp) * 2); j->text[n - sp] = 0;
+    EnterCriticalSection(&trLock); if (trTail) trTail->next = j; else trHead = j; trTail = j; LeaveCriticalSection(&trLock);
+    InterlockedIncrement(&pending); SetEvent(evTr);
+}
+static DWORD WINAPI tr_worker(void *u) {
+    (void)u;
+    for (;;) {
+        WaitForSingleObject(evTr, INFINITE);
+        for (;;) {
+            EnterCriticalSection(&trLock); TrJob *j = trHead; if (j) { trHead = j->next; if (!trHead) trTail = NULL; } LeaveCriticalSection(&trLock);
+            if (!j) break;
+            wchar_t *res = NULL, err[400]; DWORD t0 = GetTickCount();
+            int ok = online_translate(trSvc, trKeys[trSvc], trModels[trSvc], j->text, trTo, &res, err, 400);
+            logf_("перевод %lu ms ok=%d", GetTickCount() - t0, ok);
+            if (!ok) { if (!InterlockedExchange(&trErrShown, 1)) { wchar_t *m = malloc(600 * 2); swprintf(m, 600, L"Перевод (%ls): %ls. Пишу без перевода.", TR_SERVICES[trSvc].name, err); PostMessageW(hMain, WM_ONERR, 2, (LPARAM)m); } }
+            else trErrShown = 0;
+            const wchar_t *t = ok ? res : j->text; size_t L = wcslen(t);
+            wchar_t *o = malloc((L + 2) * 2); int k = 0; if (j->space) o[k++] = L' '; memcpy(o + k, t, L * 2); o[k + L] = 0;
+            PostMessageW(hMain, WM_TRDONE, (WPARAM)j->fg, (LPARAM)o);
+            free(res); free(j->text); free(j);
+        }
+    }
+    return 0;
+}
 static void on_final(wchar_t *raw, int rich) {
     static wchar_t out[8192]; int cmd;
     if (dbg) { char u[4096]; WideCharToMultiByte(CP_UTF8, 0, raw, -1, u, 4096, 0, 0); logf_("final(%d): %s", rich, u); }
@@ -642,6 +696,10 @@ static void on_final(wchar_t *raw, int rich) {
     else if (cmd == CMD_UNDO) { if (fg != lastTarget || !lastLen) { tip(L"Нечего отменять", 1500); return; }
         n = lastLen; for (int i = 0; i < n; i++) out[i] = K_BACK; tip(L"Стёр последнюю фразу", 1500); lastLen = 0; tst.needSpace = lastTyped[0] == L' '; }
     if (!n) return;
+    if (!cmd && cfg.testModels && trOn) { tr_add(out, n, fg); return; }   // перевод: напечатаем, когда придёт ответ сервиса
+    type_out(fg, out, n, cmd);
+}
+static void type_out(HWND fg, wchar_t *out, int n, int cmd) {
     if (target_blocked(fg)) {
         out[n] = 0; clip_set(out[0] == L' ' ? out + 1 : out);
         tip(L"Это окно запущено от имени администратора, туда Windows не даёт печатать. Текст в буфере: нажми Ctrl+V.", 5000); return;
@@ -706,6 +764,7 @@ static void menu(HWND owner) {
     AppendMenuW(m, MF_SEPARATOR, 0, 0);
     swprintf(a, 128, L"Распознавание: %ls", cfg.engine ? ONLINE[cfg.engine].name : L"на компьютере"); AppendMenuW(m, 0, 7, a);
     { int b = -1; for (int t = 3; t > 0 && b < 0; t--) b = model_find(cfg.lang, t); if (!cfg.engine && b >= 0 && cfg.q[cfg.lang] < MODELS[b].tier) AppendMenuW(m, 0, 7, L"Распознавать лучше…"); }
+    if (cfg.testModels) { swprintf(a, 128, L"Переводить на: %ls (тест)", TR_LANGS[trTo].name); AppendMenuW(m, trOn ? MF_CHECKED : 0, 8, a); }
     AppendMenuW(m, 0, 3, L"Словарь и обучение…"); AppendMenuW(m, 0, 4, L"Настройки…");
     AppendMenuW(m, cfg.button ? MF_CHECKED : 0, 5, L"Кнопка микрофона на экране");
     AppendMenuW(m, MF_SEPARATOR, 0, 0); AppendMenuW(m, 0, 6, L"Выход");
@@ -713,6 +772,8 @@ static void menu(HWND owner) {
     POINT p; GetCursorPos(&p); SetForegroundWindow(owner);
     int c = TrackPopupMenu(m, TPM_RETURNCMD | TPM_RIGHTBUTTON, p.x, p.y, 0, owner, 0); DestroyMenu(m); PostMessageW(owner, WM_NULL, 0, 0);
     if (c == 1) toggle(); else if (c == 2) show_fix(); else if (c == 3) show_dict(); else if (c == 4) show_settings(0); else if (c == 7) show_settings(1);
+    else if (c == 8) { trOn = !trOn; keys_save(); if (hSet) CheckDlgButton(hSet, 230 /* ID_TRON */, trOn ? BST_CHECKED : BST_UNCHECKED);
+        if (trOn && !trKeys[trSvc][0]) show_settings(4); else tip(trOn ? L"Перевод включён" : L"Перевод выключен", 1200); }
     else if (c == 5) { cfg.button = !cfg.button; cfg_save(); btn_show(); if (hSet) CheckDlgButton(hSet, 110, cfg.button); }
     else if (c == 6) DestroyWindow(hMain);
 }
@@ -891,7 +952,8 @@ static void dl_start(int i) { if (dlRun) return; dlRun = 1; dlCancel = 0; dlIdx 
 enum { ID_TAB = 100, ID_HK, ID_FIXHK, ID_HKERR, ID_MODE, ID_STOP, ID_MIC, ID_AUTO, ID_BTN = 110, ID_TIPS, ID_BEEP,
        ID_LANG = 120, ID_ENG, ID_QUAL, ID_MSTAT, ID_DL, ID_KEY, ID_KEYL, ID_EXTRA, ID_EXTRAL, ID_MODEL, ID_MODELL, ID_TEST, ID_HELP, ID_PRIV, ID_QUALL,
        ID_CAP = 140, ID_DIG, ID_SPC, ID_VCMD, ID_EPUN, ID_DICT, ID_CMDS,
-       ID_DLFILE = 150, ID_DLLINK, ID_GH = 170, ID_TG, ID_UNL = 160, ID_FOLDER, ID_RESET, ID_UNINST, ID_ABOUT, ID_MDIR, ID_MDIRL, ID_TESTM, ID_TEXT = 201, ID_LEARN };
+       ID_DLFILE = 150, ID_DLLINK, ID_GH = 170, ID_TG, ID_UNL = 160, ID_FOLDER, ID_RESET, ID_UNINST, ID_ABOUT, ID_MDIR, ID_MDIRL, ID_TESTM, ID_TEXT = 201, ID_LEARN,
+       ID_TRON = 230, ID_TRTO, ID_TRSVC, ID_TRKEY, ID_TRKEYL, ID_TRMODEL, ID_TRMODELL, ID_TRTEST, ID_TRSTAT, ID_TRNOTE };
 typedef struct { HWND h; int page, cond; } Ctl;
 static Ctl ctls[120]; static int nctl, curPage, testing;
 enum { C_ALL, C_OFF, C_ON, C_KEY, C_EXTRA, C_MODEL };
@@ -909,6 +971,33 @@ static int fit_h(HWND c) {
 static HWND combo(HWND p, int page, int cond, int x, int y, int w, int id) { return ctl(p, page, cond, L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_TABSTOP | WS_VSCROLL, x, y, w, 300, id); }
 static HWND check(HWND p, int page, const wchar_t *t, int y, int id, int on) { HWND c = ctl(p, page, C_ALL, L"BUTTON", t, BS_AUTOCHECKBOX | WS_TABSTOP, 24, y, 470, 22, id); CheckDlgButton(p, id, on); return c; }
 static void cb_add(HWND p, int id, const wchar_t *s) { SendDlgItemMessageW(p, id, CB_ADDSTRING, 0, (LPARAM)s); }
+/* вкладка «Перевод (тест)» есть только при включённых тестовых моделях */
+static void tr_tab(HWND tab) {
+    int n = (int)SendMessageW(tab, TCM_GETITEMCOUNT, 0, 0);
+    if (cfg.testModels && n < 5) { TCITEMW it = { TCIF_TEXT }; it.pszText = L"Перевод (тест)"; SendMessageW(tab, TCM_INSERTITEMW, 4, (LPARAM)&it); }
+    if (!cfg.testModels && n >= 5) { if (curPage == 4) { curPage = 0; TabCtrl_SetCurSel(tab, 0); } SendMessageW(tab, TCM_DELETEITEM, 4, 0); }
+}
+static void tr_fields(void) {
+    if (!hSet) return; const TrService *sv = &TR_SERVICES[trSvc];
+    SetDlgItemTextW(hSet, ID_TRKEY, trKeys[trSvc]);
+    SetDlgItemTextW(hSet, ID_TRMODEL, trModels[trSvc][0] ? trModels[trSvc] : sv->model);
+    EnableWindow(GetDlgItem(hSet, ID_TRMODEL), sv->llm); EnableWindow(GetDlgItem(hSet, ID_TRMODELL), sv->llm);
+}
+static void tr_read(void) {
+    if (!hSet) return;
+    GetDlgItemTextW(hSet, ID_TRKEY, trKeys[trSvc], 300); for (wchar_t *p = trKeys[trSvc]; *p; p++) if (*p == L' ' || *p == L'\t') { memmove(p, p + 1, wcslen(p) * 2); p--; }
+    if (TR_SERVICES[trSvc].llm) { GetDlgItemTextW(hSet, ID_TRMODEL, trModels[trSvc], 96); if (!wcscmp(trModels[trSvc], TR_SERVICES[trSvc].model)) trModels[trSvc][0] = 0; }
+    keys_save();
+}
+#define WM_TRTESTED (WM_APP + 41)
+static volatile LONG trTesting;
+static DWORD WINAPI tr_test_thread(void *u) {
+    (void)u; wchar_t *res = NULL, err[400]; DWORD t0 = GetTickCount();
+    int ok = online_translate(trSvc, trKeys[trSvc], trModels[trSvc], L"Привет! Это проверка перевода: как быстро он работает?", trTo, &res, err, 400);
+    DWORD ms = GetTickCount() - t0; wchar_t *m = malloc(1200 * 2);
+    if (ok) swprintf(m, 1200, L"Работает, перевод занял %.1f с:\n%.900ls", ms / 1000.0, res); else swprintf(m, 1200, L"Не получилось: %ls", err);
+    free(res); PostMessageW(hMain, WM_TRTESTED, 0, (LPARAM)m); return 0;
+}
 static void set_vis(void) {
     if (!hSet) return; int e = cfg.engine;
     for (int i = 0; i < nctl; i++) {
@@ -1070,6 +1159,7 @@ static LRESULT CALLBACK set_proc(HWND w, UINT m, WPARAM wp, LPARAM lp) {
         const wchar_t *names[] = { L"Основное", L"Распознавание", L"Текст", L"О программе" };
         SetWindowPos(tab, HWND_BOTTOM, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
         for (int i = 0; i < 4; i++) { TCITEMW it = { TCIF_TEXT }; it.pszText = (wchar_t *)names[i]; SendMessageW(tab, TCM_INSERTITEMW, i, (LPARAM)&it); }
+        tr_tab(tab); if (curPage == 4 && !cfg.testModels) curPage = 0;
         int y = 50;
         /* Основное */
         label(w, 0, 0, L"Включить и выключить диктовку", 24, y + 3, 250, 20, -1); ctl(w, 0, 0, HOTKEY_CLASSW, L"", WS_BORDER | WS_TABSTOP, 280, y, 230, 26, ID_HK); y += 34;
@@ -1114,6 +1204,23 @@ static LRESULT CALLBACK set_proc(HWND w, UINT m, WPARAM wp, LPARAM lp) {
             L"Türkmençe: otur, nokat, sorag belgisi, täze setir, iber, poz, dur.\nТоҷикӣ: вергул, нуқта, аломати савол, сатри нав, фирист, нест кун, ист.", 24, y, 470, 190, ID_CMDS);
         y += fit_h(GetDlgItem(w, ID_CMDS)) + 8;
         ctl(w, 2, 0, L"BUTTON", L"Словарь и обучение…", WS_TABSTOP, 24, y, 200, 32, ID_DICT);
+        /* Перевод (тест) */
+        y = 50;
+        check(w, 4, L"Переводить то, что говорю (тест)", y, ID_TRON, trOn); y += 36;
+        label(w, 4, 0, L"Переводить на", 24, y + 3, 200, 20, -1); combo(w, 4, 0, 230, y, 280, ID_TRTO); y += 36;
+        label(w, 4, 0, L"Сервис перевода", 24, y + 3, 200, 20, -1); combo(w, 4, 0, 230, y, 280, ID_TRSVC); y += 36;
+        label(w, 4, 0, L"Ключ API", 24, y + 3, 200, 20, ID_TRKEYL); ctl(w, 4, 0, L"EDIT", L"", WS_BORDER | ES_AUTOHSCROLL | ES_PASSWORD | WS_TABSTOP, 230, y, 280, 26, ID_TRKEY); y += 36;
+        label(w, 4, 0, L"Модель", 24, y + 3, 200, 20, ID_TRMODELL); ctl(w, 4, 0, L"EDIT", L"", WS_BORDER | ES_AUTOHSCROLL | WS_TABSTOP, 230, y, 280, 26, ID_TRMODEL); y += 40;
+        ctl(w, 4, 0, L"BUTTON", L"Проверить", WS_TABSTOP, 24, y, 140, 30, ID_TRTEST); y += 40;
+        label(w, 4, 0, L"", 24, y, 470, 60, ID_TRSTAT); y += 66;
+        label(w, 4, 0, L"Программа распознаёт фразу как обычно, отправляет её в выбранный сервис и печатает перевод. "
+            L"Для этого нужен интернет и свой ключ сервиса. Ключ хранится на этом компьютере в зашифрованном виде. "
+            L"Команды голосом («отправить», «удали», «стоп») работают как обычно.\n\n"
+            L"Лучше всего смысл и смешанную речь переводят модели ИИ (GPT, Gemini, Claude), быстрее всего — DeepL и Google. "
+            L"Кнопка «Проверить» покажет, сколько секунд занимает перевод.", 24, y, 470, 150, ID_TRNOTE);
+        for (int i = 0; i < TR_LANGS_N; i++) cb_add(w, ID_TRTO, TR_LANGS[i].name);
+        for (int i = 0; i < TR_SERVICES_N; i++) cb_add(w, ID_TRSVC, TR_SERVICES[i].name);
+        SendDlgItemMessageW(w, ID_TRTO, CB_SETCURSEL, trTo, 0); SendDlgItemMessageW(w, ID_TRSVC, CB_SETCURSEL, trSvc, 0); tr_fields();
         /* О программе */
         y = 50;
         { HWND lg = ctl(w, 3, 0, L"STATIC", 0, SS_ICON | SS_CENTERIMAGE, 24, y, 56, 56, -1);
@@ -1158,6 +1265,11 @@ static LRESULT CALLBACK set_proc(HWND w, UINT m, WPARAM wp, LPARAM lp) {
         int id = LOWORD(wp), code = HIWORD(wp);
         if ((id == ID_HK || id == ID_FIXHK) && code == EN_CHANGE) { hk_changed(id); return 0; }
         if ((id == ID_KEY || id == ID_EXTRA || id == ID_MODEL) && code == EN_KILLFOCUS) { read_online_fields(); return 0; }
+        if ((id == ID_TRKEY || id == ID_TRMODEL) && code == EN_KILLFOCUS) { tr_read(); return 0; }
+        if ((id == ID_TRTO || id == ID_TRSVC) && code == CBN_SELCHANGE) { tr_read(); int v = (int)SendDlgItemMessageW(w, id, CB_GETCURSEL, 0, 0);
+            if (id == ID_TRTO) trTo = v; else trSvc = v; keys_save(); tr_fields(); tray_update(); return 0; }
+        if (id == ID_TRON && code == BN_CLICKED) { trOn = IsDlgButtonChecked(w, id); keys_save(); tray_update(); return 0; }
+        if (id == ID_TRTEST && code == BN_CLICKED) { if (!trTesting) { tr_read(); trTesting = 1; SetDlgItemTextW(w, ID_TRSTAT, L"Перевожу…"); CloseHandle(CreateThread(0, 0, tr_test_thread, 0, 0, 0)); } return 0; }
         if (code == CBN_SELCHANGE) {
             int v = (int)SendDlgItemMessageW(w, id, CB_GETCURSEL, 0, 0);
             if (id == ID_MODE) cfg.hold = v; if (id == ID_STOP) cfg.autostop = v; if (id == ID_MIC) cfg.mic = v - 1; if (id == ID_UNL) cfg.unload = v;
@@ -1174,7 +1286,7 @@ static LRESULT CALLBACK set_proc(HWND w, UINT m, WPARAM wp, LPARAM lp) {
             if (id == ID_SPC) cfg.spaceBefore = IsDlgButtonChecked(w, id); if (id == ID_VCMD) cfg.voiceCmds = IsDlgButtonChecked(w, id);
             if (id == ID_EPUN) cfg.enginePunct = IsDlgButtonChecked(w, id);
             if (id == ID_TESTM) { cfg.testModels = IsDlgButtonChecked(w, id); if (!cfg.testModels) for (int i = 0; i < NLANG; i++) if (cfg.q[i] == TIER_TEST) cfg.q[i] = 0;
-                cfg_save(); qual_fill(); model_status(); set_vis(); }
+                cfg_save(); qual_fill(); model_status(); tr_tab(GetDlgItem(w, ID_TAB)); set_vis(); tray_update(); }
             if (id == ID_DICT) show_dict();
             if (id == ID_DL && cfg.engine) { if (!testing) { read_online_fields(); testing = 1; SetDlgItemTextW(w, ID_MSTAT, L"Проверяю…"); CloseHandle(CreateThread(0, 0, test_thread, 0, 0, 0)); } return 0; }
             if (id == ID_DL) { if (dlRun) dlCancel = 1; else { dl_start(cur_model()); SetDlgItemTextW(w, ID_DL, L"Отменить"); SetDlgItemTextW(w, ID_MSTAT, L"Подключаюсь…"); set_vis(); } }
@@ -1317,7 +1429,10 @@ static LRESULT CALLBACK main_proc(HWND w, UINT m, WPARAM wp, LPARAM lp) {
     case WM_LEVEL: level = (int)wp; return 0;
     case WM_PARTIAL: { wchar_t *t = (wchar_t *)lp; if (wantListen) tip(t, 0); free(t); return 0; }
     case WM_FINAL: { wchar_t *t = (wchar_t *)lp; on_final(t, (int)wp); free(t); return 0; }
-    case WM_ONERR: { wchar_t *t = (wchar_t *)lp, s[600]; if (wp) swprintf(s, 600, L"%ls. Пишу быстрой моделью.", t); else swprintf(s, 600, L"%ls: %ls. Пишу офлайн.", ONLINE[cfg.engine].name, t); tip(s, 6000); free(t); return 0; }
+    case WM_TRDONE: { wchar_t *t = (wchar_t *)lp; int n = (int)wcslen(t); if (n) type_out((HWND)wp, t, n, 0); free(t);
+        if (!InterlockedDecrement(&pending)) PostMessageW(w, WM_STATE, ST_IDLE, 1); return 0; }
+    case WM_ONERR: { wchar_t *t = (wchar_t *)lp, s[600]; if (wp == 2) wcsncpy(s, t, 599), s[599] = 0; else if (wp) swprintf(s, 600, L"%ls. Пишу быстрой моделью.", t); else swprintf(s, 600, L"%ls: %ls. Пишу офлайн.", ONLINE[cfg.engine].name, t); tip(s, 6000); free(t); return 0; }
+    case WM_TRTESTED: { wchar_t *t = (wchar_t *)lp; trTesting = 0; if (hSet) SetDlgItemTextW(hSet, ID_TRSTAT, t); free(t); return 0; }
     case WM_TESTED: { wchar_t *t = (wchar_t *)lp; testing = 0; if (hSet) SetDlgItemTextW(hSet, ID_MSTAT, t); free(t); return 0; }
     case WM_STATE:
         if (wp == ST_IDLE) SetTimer(w, TM_ECO, 5000, 0);
@@ -1438,6 +1553,7 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE hp, LPWSTR cmdLine, int show) {
     tray_add();
     if (!vosk_load()) { MessageBoxW(0, L"Не найдена libvosk.dll. Переустанови Аудиоклавиатуру.", APPNAME, MB_ICONERROR); return 1; }
     InitializeCriticalSection(&jobLock); evJob = CreateEventW(0, 0, 0, 0); CloseHandle(CreateThread(0, 0, online_worker, 0, 0, 0));
+    InitializeCriticalSection(&trLock); evTr = CreateEventW(0, 0, 0, 0); CloseHandle(CreateThread(0, 0, tr_worker, 0, 0, 0));
     evWake = CreateEventW(0, 0, 0, 0); CloseHandle(CreateThread(0, 0, engine, 0, 0, 0));
     hotkeys_register(); SetTimer(hMain, TM_ECO, 5000, 0);
     wchar_t hk[64], s[400]; hk_name(cfg.hotMod, cfg.hotVk, hk, 64);

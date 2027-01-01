@@ -156,3 +156,85 @@ void key_decrypt(const wchar_t *hex, wchar_t *plain, int cap) {
         int n = out.cbData / 2; if (n > cap - 1) n = cap - 1; memcpy(plain, out.pbData, n * 2); plain[n] = 0; LocalFree(out.pbData); }
     free(b);
 }
+
+/* ---------- перевод фраз (тестовый режим) ---------- */
+const TrLang TR_LANGS[] = {
+    { L"English", "en", "EN-US", "English" }, { L"Русский", "ru", "RU", "Russian" }, { L"O‘zbekcha", "uz", "UZ", "Uzbek (Latin script)" },
+    { L"Қазақша", "kk", "KK", "Kazakh" }, { L"Кыргызча", "ky", "KY", "Kyrgyz" }, { L"Тоҷикӣ", "tg", "TG", "Tajik" }, { L"Türkmençe", "tk", "TK", "Turkmen" },
+    { L"Беларуская", "be", "BE", "Belarusian" }, { L"Українська", "uk", "UK", "Ukrainian" }, { L"Türkçe", "tr", "TR", "Turkish" },
+    { L"Azərbaycanca", "az", "AZ", "Azerbaijani" }, { L"Deutsch", "de", "DE", "German" }, { L"Français", "fr", "FR", "French" },
+    { L"Español", "es", "ES", "Spanish" }, { L"Italiano", "it", "IT", "Italian" }, { L"Português", "pt", "PT-BR", "Portuguese" },
+    { L"Polski", "pl", "PL", "Polish" }, { L"中文", "zh", "ZH-HANS", "Chinese (Simplified)" }, { L"日本語", "ja", "JA", "Japanese" },
+    { L"한국어", "ko", "KO", "Korean" }, { L"العربية", "ar", "AR", "Arabic" }, { L"हिन्दी", "hi", "HI", "Hindi" },
+};
+const int TR_LANGS_N = (int)(sizeof TR_LANGS / sizeof *TR_LANGS);
+const TrService TR_SERVICES[] = {
+    { L"DeepL", 0, L"" },
+    { L"Google Cloud Translation", 0, L"" },
+    { L"OpenAI (GPT)", 1, L"gpt-5-mini" },
+    { L"Google Gemini", 1, L"gemini-flash-latest" },
+    { L"Anthropic Claude", 1, L"claude-haiku-5-5" },
+};
+const int TR_SERVICES_N = (int)(sizeof TR_SERVICES / sizeof *TR_SERVICES);
+
+/* строка для JSON: кавычки, обратная косая, переводы строк */
+static char *json_str(const char *s) {
+    size_t n = strlen(s); char *o = malloc(n * 6 + 3), *q = o; *q++ = '"';
+    for (const unsigned char *p = (const unsigned char *)s; *p; p++) {
+        if (*p == '"' || *p == '\\') { *q++ = '\\'; *q++ = *p; }
+        else if (*p == '\n') { *q++ = '\\'; *q++ = 'n'; } else if (*p == '\r') { *q++ = '\\'; *q++ = 'r'; } else if (*p == '\t') { *q++ = '\\'; *q++ = 't'; }
+        else if (*p < 0x20) q += sprintf(q, "\\u%04x", *p);
+        else *q++ = *p;
+    }
+    *q++ = '"'; *q = 0; return o;
+}
+
+int online_translate(int svc, const wchar_t *key, const wchar_t *model, const wchar_t *text, int to, wchar_t **out, wchar_t *err, int errcap) {
+    *out = NULL; err[0] = 0;
+    if (svc < 0 || svc >= TR_SERVICES_N || to < 0 || to >= TR_LANGS_N) { swprintf(err, errcap, L"не выбран сервис или язык"); return 0; }
+    if (!key || !*key) { swprintf(err, errcap, L"нужен ключ сервиса перевода"); return 0; }
+    const TrLang *L = &TR_LANGS[to];
+    char *k = u8(key), *t = u8(text), *jt = json_str(t), *mdl = u8(model && *model ? model : TR_SERVICES[svc].model);
+    char prompt[900];
+    snprintf(prompt, sizeof prompt, "Translate the user's text into %s. The text comes from speech recognition: it may contain recognition mistakes "
+        "and a mix of languages (for example Uzbek with Russian words); keep the meaning and fix obvious mistakes. "
+        "Reply with the translation only, without quotes, notes or explanations. If the text is already in %s, return it corrected.", L->eng, L->eng);
+    char *jp = json_str(prompt);
+    size_t cap = strlen(jt) + strlen(jp) + 1024; char *body = malloc(cap);
+    wchar_t url[1024], hdr[1024]; int st = -1; char *resp = NULL; const char *field = "text";
+    wchar_t *wm = NULL; { int n = MultiByteToWideChar(CP_UTF8, 0, mdl, -1, 0, 0); wm = malloc(n * 2); MultiByteToWideChar(CP_UTF8, 0, mdl, -1, wm, n); }
+    switch (svc) {
+    case 0: {   /* DeepL: бесплатные ключи оканчиваются на :fx */
+        size_t kl = wcslen(key); int free_ = kl > 3 && !wcscmp(key + kl - 3, L":fx");
+        swprintf(url, 1024, L"https://%ls/v2/translate", free_ ? L"api-free.deepl.com" : L"api.deepl.com");
+        swprintf(hdr, 1024, L"Authorization: DeepL-Auth-Key %ls\r\nContent-Type: application/json\r\n", key);
+        snprintf(body, cap, "{\"text\":[%s],\"target_lang\":\"%s\"}", jt, L->deepl); field = "text"; break; }
+    case 1:
+        swprintf(url, 1024, L"https://translation.googleapis.com/language/translate/v2?key=%ls", key);
+        swprintf(hdr, 1024, L"Content-Type: application/json\r\n");
+        snprintf(body, cap, "{\"q\":%s,\"target\":\"%s\",\"format\":\"text\"}", jt, L->iso); field = "translatedText"; break;
+    case 2:
+        swprintf(url, 1024, L"https://api.openai.com/v1/chat/completions");
+        swprintf(hdr, 1024, L"Authorization: Bearer %ls\r\nContent-Type: application/json\r\n", key);
+        snprintf(body, cap, "{\"model\":\"%s\",\"messages\":[{\"role\":\"system\",\"content\":%s},{\"role\":\"user\",\"content\":%s}]}", mdl, jp, jt);
+        field = "content"; break;
+    case 3:
+        swprintf(url, 1024, L"https://generativelanguage.googleapis.com/v1beta/models/%ls:generateContent?key=%ls", wm, key);
+        swprintf(hdr, 1024, L"Content-Type: application/json\r\n");
+        snprintf(body, cap, "{\"systemInstruction\":{\"parts\":[{\"text\":%s}]},\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":%s}]}],"
+            "\"generationConfig\":{\"temperature\":0}}", jp, jt); field = "text"; break;
+    case 4:
+        swprintf(url, 1024, L"https://api.anthropic.com/v1/messages");
+        swprintf(hdr, 1024, L"x-api-key: %ls\r\nanthropic-version: 2023-06-01\r\nContent-Type: application/json\r\n", key);
+        snprintf(body, cap, "{\"model\":\"%s\",\"max_tokens\":2048,\"system\":%s,\"messages\":[{\"role\":\"user\",\"content\":%s}]}", mdl, jp, jt);
+        field = "text"; break;
+    }
+    st = http_post(url, hdr, body, (DWORD)strlen(body), &resp);
+    int ok = 0;
+    if (st == 200 && resp) {
+        wchar_t *r = json_all(resp, field, 1);
+        if (r && *r) { *out = r; ok = 1; } else { free(r); swprintf(err, errcap, L"сервис вернул пустой ответ"); }
+    } else err_from(st, resp, err, errcap);
+    free(resp); free(body); free(k); free(t); free(jt); free(jp); free(mdl); free(wm);
+    return ok;
+}
