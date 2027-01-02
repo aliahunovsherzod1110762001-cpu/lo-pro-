@@ -79,7 +79,7 @@ static void cfg_load(void) {
     for (int e = 1; e < ONLINE_N; e++) { wchar_t k[16], h[1200]; swprintf(k, 16, L"key%d", e); ini_gets(k, h, 1200); key_decrypt(h, keys[e], 300);
         swprintf(k, 16, L"modelName%d", e); ini_gets(k, models[e], 96); }
     ini_gets(L"region", region, 64); ini_gets(L"server", srvUrl, 512);
-    trOn = ini_get(L"trOn", 0); trTo = ini_get(L"trTo", 0); trSvc = ini_get(L"trSvc", 0);
+    trOn = ini_get(L"trOn", 0); trTo = ini_get(L"trTo", 0); trSvc = ini_get(L"trSvc", 5);
     if (trTo < 0 || trTo >= TR_LANGS_N) trTo = 0; if (trSvc < 0 || trSvc >= TR_SERVICES_N) trSvc = 0;
     for (int e = 0; e < TR_SERVICES_N; e++) { wchar_t k[16], h[1200]; swprintf(k, 16, L"trKey%d", e); ini_gets(k, h, 1200); key_decrypt(h, trKeys[e], 300);
         swprintf(k, 16, L"trModel%d", e); ini_gets(k, trModels[e], 96); }
@@ -670,7 +670,7 @@ static DWORD WINAPI tr_worker(void *u) {
             EnterCriticalSection(&trLock); TrJob *j = trHead; if (j) { trHead = j->next; if (!trHead) trTail = NULL; } LeaveCriticalSection(&trLock);
             if (!j) break;
             wchar_t *res = NULL, err[400]; DWORD t0 = GetTickCount();
-            int ok = online_translate(trSvc, trKeys[trSvc], trModels[trSvc], j->text, trTo, &res, err, 400);
+            int ok = online_translate(trSvc, trKeys[trSvc], trModels[trSvc], j->text, cfg.lang, trTo, &res, err, 400);
             logf_("перевод %lu ms ok=%d", GetTickCount() - t0, ok);
             if (!ok) { if (!InterlockedExchange(&trErrShown, 1)) { wchar_t *m = malloc(600 * 2); swprintf(m, 600, L"Перевод (%ls): %ls. Пишу без перевода.", TR_SERVICES[trSvc].name, err); PostMessageW(hMain, WM_ONERR, 2, (LPARAM)m); } }
             else trErrShown = 0;
@@ -773,7 +773,7 @@ static void menu(HWND owner) {
     int c = TrackPopupMenu(m, TPM_RETURNCMD | TPM_RIGHTBUTTON, p.x, p.y, 0, owner, 0); DestroyMenu(m); PostMessageW(owner, WM_NULL, 0, 0);
     if (c == 1) toggle(); else if (c == 2) show_fix(); else if (c == 3) show_dict(); else if (c == 4) show_settings(0); else if (c == 7) show_settings(1);
     else if (c == 8) { trOn = !trOn; keys_save(); if (hSet) CheckDlgButton(hSet, 230 /* ID_TRON */, trOn ? BST_CHECKED : BST_UNCHECKED);
-        if (trOn && !trKeys[trSvc][0]) show_settings(4); else tip(trOn ? L"Перевод включён" : L"Перевод выключен", 1200); }
+        if (trOn && !trKeys[trSvc][0] && TR_SERVICES[trSvc].llm < 2) show_settings(4); else tip(trOn ? L"Перевод включён" : L"Перевод выключен", 1200); }
     else if (c == 5) { cfg.button = !cfg.button; cfg_save(); btn_show(); if (hSet) CheckDlgButton(hSet, 110, cfg.button); }
     else if (c == 6) DestroyWindow(hMain);
 }
@@ -981,19 +981,23 @@ static void tr_fields(void) {
     if (!hSet) return; const TrService *sv = &TR_SERVICES[trSvc];
     SetDlgItemTextW(hSet, ID_TRKEY, trKeys[trSvc]);
     SetDlgItemTextW(hSet, ID_TRMODEL, trModels[trSvc][0] ? trModels[trSvc] : sv->model);
-    EnableWindow(GetDlgItem(hSet, ID_TRMODEL), sv->llm); EnableWindow(GetDlgItem(hSet, ID_TRMODELL), sv->llm);
+    EnableWindow(GetDlgItem(hSet, ID_TRMODEL), sv->llm == 1); EnableWindow(GetDlgItem(hSet, ID_TRMODELL), sv->llm == 1);
+    if (sv->llm != 1) SetDlgItemTextW(hSet, ID_TRMODEL, L"");
+    SetDlgItemTextW(hSet, ID_TRKEYL, sv->llm == 2 ? L"Почта (необязательно)" : L"Ключ API");
+    SendDlgItemMessageW(hSet, ID_TRKEY, EM_SETPASSWORDCHAR, sv->llm == 2 ? 0 : L'•', 0); InvalidateRect(GetDlgItem(hSet, ID_TRKEY), 0, 1);
+    EnableWindow(GetDlgItem(hSet, ID_TRKEY), sv->llm != 3); EnableWindow(GetDlgItem(hSet, ID_TRKEYL), sv->llm != 3);
 }
 static void tr_read(void) {
     if (!hSet) return;
     GetDlgItemTextW(hSet, ID_TRKEY, trKeys[trSvc], 300); for (wchar_t *p = trKeys[trSvc]; *p; p++) if (*p == L' ' || *p == L'\t') { memmove(p, p + 1, wcslen(p) * 2); p--; }
-    if (TR_SERVICES[trSvc].llm) { GetDlgItemTextW(hSet, ID_TRMODEL, trModels[trSvc], 96); if (!wcscmp(trModels[trSvc], TR_SERVICES[trSvc].model)) trModels[trSvc][0] = 0; }
+    if (TR_SERVICES[trSvc].llm == 1) { GetDlgItemTextW(hSet, ID_TRMODEL, trModels[trSvc], 96); if (!wcscmp(trModels[trSvc], TR_SERVICES[trSvc].model)) trModels[trSvc][0] = 0; }
     keys_save();
 }
 #define WM_TRTESTED (WM_APP + 41)
 static volatile LONG trTesting;
 static DWORD WINAPI tr_test_thread(void *u) {
     (void)u; wchar_t *res = NULL, err[400]; DWORD t0 = GetTickCount();
-    int ok = online_translate(trSvc, trKeys[trSvc], trModels[trSvc], L"Привет! Это проверка перевода: как быстро он работает?", trTo, &res, err, 400);
+    int ok = online_translate(trSvc, trKeys[trSvc], trModels[trSvc], trTo == 1 ? L"Hello! This is a translation test: how fast does it work?" : L"Привет! Это проверка перевода: как быстро он работает?", trTo == 1 ? 1 : 0, trTo, &res, err, 400);
     DWORD ms = GetTickCount() - t0; wchar_t *m = malloc(1200 * 2);
     if (ok) swprintf(m, 1200, L"Работает, перевод занял %.1f с:\n%.900ls", ms / 1000.0, res); else swprintf(m, 1200, L"Не получилось: %ls", err);
     free(res); PostMessageW(hMain, WM_TRTESTED, 0, (LPARAM)m); return 0;
@@ -1212,15 +1216,15 @@ static LRESULT CALLBACK set_proc(HWND w, UINT m, WPARAM wp, LPARAM lp) {
         label(w, 4, 0, L"Ключ API", 24, y + 3, 200, 20, ID_TRKEYL); ctl(w, 4, 0, L"EDIT", L"", WS_BORDER | ES_AUTOHSCROLL | ES_PASSWORD | WS_TABSTOP, 230, y, 280, 26, ID_TRKEY); y += 36;
         label(w, 4, 0, L"Модель", 24, y + 3, 200, 20, ID_TRMODELL); ctl(w, 4, 0, L"EDIT", L"", WS_BORDER | ES_AUTOHSCROLL | WS_TABSTOP, 230, y, 280, 26, ID_TRMODEL); y += 40;
         ctl(w, 4, 0, L"BUTTON", L"Проверить", WS_TABSTOP, 24, y, 140, 30, ID_TRTEST); y += 40;
-        label(w, 4, 0, L"", 24, y, 470, 60, ID_TRSTAT); y += 66;
-        label(w, 4, 0, L"Программа распознаёт фразу как обычно, отправляет её в выбранный сервис и печатает перевод. "
-            L"Для этого нужен интернет и свой ключ сервиса. Ключ хранится на этом компьютере в зашифрованном виде. "
-            L"Команды голосом («отправить», «удали», «стоп») работают как обычно.\n\n"
-            L"Лучше всего смысл и смешанную речь переводят модели ИИ (GPT, Gemini, Claude), быстрее всего — DeepL и Google. "
-            L"Кнопка «Проверить» покажет, сколько секунд занимает перевод.", 24, y, 470, 150, ID_TRNOTE);
+        label(w, 4, 0, L"", 24, y, 470, 40, ID_TRSTAT); y += 44;
+        label(w, 4, 0, L"Фраза распознаётся как обычно, уходит в сервис и печатается уже переведённой. Нужен интернет. "
+            L"Голосовые команды работают как обычно.\n\n"
+            L"Без ключа: MyMemory — около 5000 знаков в день (с почтой — 50 000), потом сам переходит на Google. "
+            L"Google без ключа — не официальный сервис, его могут ограничить. "
+            L"Ключи платных сервисов хранятся зашифрованными на этом компьютере.", 24, y, 470, 150, ID_TRNOTE);
         for (int i = 0; i < TR_LANGS_N; i++) cb_add(w, ID_TRTO, TR_LANGS[i].name);
-        for (int i = 0; i < TR_SERVICES_N; i++) cb_add(w, ID_TRSVC, TR_SERVICES[i].name);
-        SendDlgItemMessageW(w, ID_TRTO, CB_SETCURSEL, trTo, 0); SendDlgItemMessageW(w, ID_TRSVC, CB_SETCURSEL, trSvc, 0); tr_fields();
+        for (int i = 0; i < TR_SERVICES_N; i++) { cb_add(w, ID_TRSVC, TR_SERVICES[TR_ORDER[i]].name); SendDlgItemMessageW(w, ID_TRSVC, CB_SETITEMDATA, i, TR_ORDER[i]); if (TR_ORDER[i] == trSvc) SendDlgItemMessageW(w, ID_TRSVC, CB_SETCURSEL, i, 0); }
+        SendDlgItemMessageW(w, ID_TRTO, CB_SETCURSEL, trTo, 0); tr_fields();
         /* О программе */
         y = 50;
         { HWND lg = ctl(w, 3, 0, L"STATIC", 0, SS_ICON | SS_CENTERIMAGE, 24, y, 56, 56, -1);
@@ -1267,7 +1271,7 @@ static LRESULT CALLBACK set_proc(HWND w, UINT m, WPARAM wp, LPARAM lp) {
         if ((id == ID_KEY || id == ID_EXTRA || id == ID_MODEL) && code == EN_KILLFOCUS) { read_online_fields(); return 0; }
         if ((id == ID_TRKEY || id == ID_TRMODEL) && code == EN_KILLFOCUS) { tr_read(); return 0; }
         if ((id == ID_TRTO || id == ID_TRSVC) && code == CBN_SELCHANGE) { tr_read(); int v = (int)SendDlgItemMessageW(w, id, CB_GETCURSEL, 0, 0);
-            if (id == ID_TRTO) trTo = v; else trSvc = v; keys_save(); tr_fields(); tray_update(); return 0; }
+            if (id == ID_TRTO) trTo = v; else trSvc = (int)SendDlgItemMessageW(w, id, CB_GETITEMDATA, v, 0); keys_save(); tr_fields(); tray_update(); return 0; }
         if (id == ID_TRON && code == BN_CLICKED) { trOn = IsDlgButtonChecked(w, id); keys_save(); tray_update(); return 0; }
         if (id == ID_TRTEST && code == BN_CLICKED) { if (!trTesting) { tr_read(); trTesting = 1; SetDlgItemTextW(w, ID_TRSTAT, L"Перевожу…"); CloseHandle(CreateThread(0, 0, tr_test_thread, 0, 0, 0)); } return 0; }
         if (code == CBN_SELCHANGE) {

@@ -58,11 +58,11 @@ static wchar_t *json_all(const char *js, const char *key, int firstOnly) {
 }
 
 // POST по HTTPS (или HTTP для своего сервера). Возвращает код ответа, тело в *resp.
-static int http_post(const wchar_t *url, const wchar_t *headers, const void *body, DWORD len, char **resp) {
+static int http_req(const wchar_t *verb, const wchar_t *url, const wchar_t *headers, const void *body, DWORD len, char **resp) {
     *resp = NULL;
-    URL_COMPONENTSW u = { sizeof u }; wchar_t host[256], path[2048];
-    u.lpszHostName = host; u.dwHostNameLength = 256; u.lpszUrlPath = path; u.dwUrlPathLength = 1024;
-    wchar_t extra[1024]; u.lpszExtraInfo = extra; u.dwExtraInfoLength = 1024;
+    URL_COMPONENTSW u = { sizeof u }; wchar_t host[256]; static __thread wchar_t path[8192], extra[6144];
+    u.lpszHostName = host; u.dwHostNameLength = 256; u.lpszUrlPath = path; u.dwUrlPathLength = 2048;
+    u.lpszExtraInfo = extra; u.dwExtraInfoLength = 6144;
     if (!InternetCrackUrlW(url, 0, 0, &u)) return -1;
     wcscat(path, extra);
     HINTERNET net = InternetOpenW(L"Diktovka/1.1", INTERNET_OPEN_TYPE_PRECONFIG, 0, 0, 0); if (!net) return -1;
@@ -71,8 +71,8 @@ static int http_post(const wchar_t *url, const wchar_t *headers, const void *bod
     HINTERNET con = InternetConnectW(net, host, u.nPort, 0, 0, INTERNET_SERVICE_HTTP, 0, 0); int status = -1;
     if (con) {
         DWORD fl = INTERNET_FLAG_NO_CACHE_WRITE | INTERNET_FLAG_RELOAD | INTERNET_FLAG_NO_COOKIES | INTERNET_FLAG_NO_UI | (u.nScheme == INTERNET_SCHEME_HTTPS ? INTERNET_FLAG_SECURE : 0);
-        HINTERNET rq = HttpOpenRequestW(con, L"POST", path, 0, 0, 0, fl, 0);
-        if (rq && HttpSendRequestW(rq, headers, (DWORD)-1, (void *)body, len)) {
+        HINTERNET rq = HttpOpenRequestW(con, verb, path, 0, 0, 0, fl, 0);
+        if (rq && HttpSendRequestW(rq, headers && *headers ? headers : NULL, headers && *headers ? (DWORD)-1 : 0, (void *)body, len)) {
             DWORD st = 0, sl = 4; HttpQueryInfoW(rq, HTTP_QUERY_STATUS_CODE | HTTP_QUERY_FLAG_NUMBER, &st, &sl, 0); status = st;
             size_t cap = 8192, n = 0; char *b = malloc(cap); DWORD r;
             while (InternetReadFile(rq, b + n, (DWORD)(cap - n - 1), &r) && r) { n += r; if (cap - n < 4096) { cap *= 2; b = realloc(b, cap); } }
@@ -82,6 +82,8 @@ static int http_post(const wchar_t *url, const wchar_t *headers, const void *bod
     }
     InternetCloseHandle(net); return status;
 }
+
+static int http_post(const wchar_t *url, const wchar_t *headers, const void *body, DWORD len, char **resp) { return http_req(L"POST", url, headers, body, len, resp); }
 
 static void err_from(int status, const char *resp, wchar_t *err, int cap) {
     wchar_t *m = resp ? json_all(resp, "message", 1) : NULL;
@@ -174,7 +176,11 @@ const TrService TR_SERVICES[] = {
     { L"OpenAI (GPT)", 1, L"gpt-5-mini" },
     { L"Google Gemini", 1, L"gemini-flash-latest" },
     { L"Anthropic Claude", 1, L"claude-haiku-5-5" },
+    { L"Без ключа: MyMemory + Google", 2, L"" },
+    { L"Без ключа: Google Переводчик", 3, L"" },
 };
+/* порядок в списке сервисов: сначала бесплатные без ключа */
+const int TR_ORDER[] = { 5, 6, 0, 1, 2, 3, 4 };
 const int TR_SERVICES_N = (int)(sizeof TR_SERVICES / sizeof *TR_SERVICES);
 
 /* строка для JSON: кавычки, обратная косая, переводы строк */
@@ -189,8 +195,116 @@ static char *json_str(const char *s) {
     *q++ = '"'; *q = 0; return o;
 }
 
-int online_translate(int svc, const wchar_t *key, const wchar_t *model, const wchar_t *text, int to, wchar_t **out, wchar_t *err, int errcap) {
+/* ---- бесплатные переводчики без ключа ---- */
+static char *url_enc(const char *s) {
+    char *o = malloc(strlen(s) * 3 + 1), *q = o;
+    for (const unsigned char *p = (const unsigned char *)s; *p; p++) {
+        if ((*p >= 'A' && *p <= 'Z') || (*p >= 'a' && *p <= 'z') || (*p >= '0' && *p <= '9') || strchr("-_.~", *p)) *q++ = *p;
+        else q += sprintf(q, "%%%02X", *p);
+    }
+    *q = 0; return o;
+}
+static void html_unesc(wchar_t *s) {   /* MyMemory отдаёт &#39; &quot; &amp; … */
+    wchar_t *r = s, *w = s;
+    while (*r) {
+        if (*r == L'&') {
+            if (!wcsncmp(r, L"&amp;", 5)) { *w++ = L'&'; r += 5; continue; } if (!wcsncmp(r, L"&quot;", 6)) { *w++ = L'"'; r += 6; continue; }
+            if (!wcsncmp(r, L"&lt;", 4)) { *w++ = L'<'; r += 4; continue; } if (!wcsncmp(r, L"&gt;", 4)) { *w++ = L'>'; r += 4; continue; }
+            if (!wcsncmp(r, L"&apos;", 6)) { *w++ = L'\''; r += 6; continue; }
+            if (r[1] == L'#') { wchar_t *e; long v = r[2] == L'x' ? wcstol(r + 3, &e, 16) : wcstol(r + 2, &e, 10); if (*e == L';' && v > 0 && v < 0x10000) { *w++ = (wchar_t)v; r = e + 1; continue; } }
+        }
+        *w++ = *r++;
+    }
+    *w = 0;
+}
+/* Google Переводчик (публичный адрес, которым пользуются расширения браузеров): ответ [[["перевод","оригинал",…],…],…] */
+static int gtx_translate(const char *t, const char *sl, const char *tl, wchar_t **out, wchar_t *err, int errcap) {
+    char *q = url_enc(t); size_t bl = strlen(q) + 8; char *body = malloc(bl); snprintf(body, bl, "q=%s", q); free(q);
+    wchar_t url[256]; swprintf(url, 256, L"https://translate.googleapis.com/translate_a/single?client=gtx&dt=t&sl=%hs&tl=%hs&ie=UTF-8&oe=UTF-8", sl, tl);
+    char *resp = NULL; int st = http_req(L"POST", url, L"Content-Type: application/x-www-form-urlencoded;charset=utf-8\r\n", body, (DWORD)strlen(body), &resp);
+    free(body); int ok = 0;
+    if (st == 200 && resp && resp[0] == '[' && resp[1] == '[') {
+        size_t cap = strlen(resp) + 16, n = 0; char *acc = malloc(cap); acc[0] = 0;
+        const char *p = resp + 2;
+        while (*p == '[') {
+            p++;
+            if (*p == '"') {   /* первая строка сегмента — перевод */
+                p++;
+                while (*p && *p != '"') {
+                    if (*p == '\\' && p[1]) {
+                        p++; char c = *p++;
+                        if (c == 'n') acc[n++] = '\n'; else if (c == 'u') { unsigned v = 0; for (int i = 0; i < 4 && *p; i++, p++) v = v * 16 + (*p <= '9' ? *p - '0' : (*p | 32) - 'a' + 10);
+                            wchar_t wc = (wchar_t)v; n += WideCharToMultiByte(CP_UTF8, 0, &wc, 1, acc + n, 6, 0, 0); }
+                        else acc[n++] = c;
+                    } else acc[n++] = *p++;
+                }
+                if (*p) p++;
+            }
+            int depth = 1, inq = 0;   /* до конца сегмента */
+            while (*p && depth) { if (inq) { if (*p == '\\' && p[1]) p++; else if (*p == '"') inq = 0; } else if (*p == '"') inq = 1; else if (*p == '[') depth++; else if (*p == ']') depth--; p++; }
+            if (*p == ',') p++; else break;
+        }
+        acc[n] = 0;
+        if (n) { int wn = MultiByteToWideChar(CP_UTF8, 0, acc, -1, 0, 0); *out = malloc(wn * 2); MultiByteToWideChar(CP_UTF8, 0, acc, -1, *out, wn); ok = 1;
+            wchar_t *r = *out, *w = *out; for (; *r; r++) if (*r != 0x200B && *r != 0xFEFF) *w++ = *r; *w = 0;   /* Google иногда вставляет невидимые пробелы */
+            while (w > *out && (w[-1] == L' ' || w[-1] == L'\n')) *--w = 0; }
+        else swprintf(err, errcap, L"Google вернул пустой перевод");
+        free(acc);
+    } else if (st == 429 || st == 403) swprintf(err, errcap, L"Google временно ограничил бесплатные запросы (%d)", st);
+    else if (st < 0) swprintf(err, errcap, L"нет связи с Google Переводчиком");
+    else swprintf(err, errcap, L"Google Переводчик ответил ошибкой %d", st);
+    free(resp); return ok;
+}
+/* MyMemory: бесплатно без регистрации, около 5000 знаков в день (с почтой — 50 000); один запрос до 500 байт */
+static int mymemory_translate(const char *t, const char *sl, const char *tl, const char *email, wchar_t **out, wchar_t *err, int errcap) {
+    size_t tl_ = strlen(t), cap = tl_ * 2 + 64, n = 0; wchar_t *acc = malloc(cap * 2); acc[0] = 0; int ok = 1;
+    const char *p = t;
+    while (*p && ok) {
+        size_t take = strlen(p);
+        if (take > 450) {   /* режем по концу предложения или пробелу, не разрывая символ UTF-8 */
+            size_t cut = 0; for (size_t i = 0; i < 450; i++) if ((p[i] == '.' || p[i] == '?' || p[i] == '!') && p[i + 1] == ' ') cut = i + 1;
+            if (!cut) for (size_t i = 0; i < 450; i++) if (p[i] == ' ') cut = i;
+            if (!cut) { cut = 450; while (cut && ((unsigned char)p[cut] & 0xC0) == 0x80) cut--; }
+            take = cut;
+        }
+        char *part = malloc(take + 1); memcpy(part, p, take); part[take] = 0; p += take; while (*p == ' ') p++;
+        char *q = url_enc(part), *em = email && *email ? url_enc(email) : NULL; free(part);
+        size_t ul = strlen(q) + 256 + (em ? strlen(em) : 0); char *u8url = malloc(ul);
+        snprintf(u8url, ul, "https://api.mymemory.translated.net/get?q=%s&langpair=%s%%7C%s%s%s", q, sl, tl, em ? "&de=" : "", em ? em : "");
+        free(q); free(em);
+        int wl = MultiByteToWideChar(CP_UTF8, 0, u8url, -1, 0, 0); wchar_t *wurl = malloc(wl * 2); MultiByteToWideChar(CP_UTF8, 0, u8url, -1, wurl, wl); free(u8url);
+        char *resp = NULL; int st = http_req(L"GET", wurl, NULL, NULL, 0, &resp); free(wurl);
+        wchar_t *tr = NULL;
+        const char *rs = resp ? strstr(resp, "\"responseStatus\"") : NULL; int rst = 0;
+        if (rs) { rs += 16; while (*rs == ' ' || *rs == ':' || *rs == '"') rs++; rst = atoi(rs); }
+        if (st == 200 && rst == 200) tr = json_all(resp, "translatedText", 1);
+        if (tr && (!*tr || !wcsncmp(tr, L"MYMEMORY WARNING", 16) || !wcsncmp(tr, L"QUERY LENGTH LIMIT", 18))) { free(tr); tr = NULL; }
+        if (!tr) { ok = 0;
+            if (st < 0) swprintf(err, errcap, L"нет связи с MyMemory");
+            else if (resp && (strstr(resp, "MYMEMORY WARNING") || strstr(resp, "429"))) swprintf(err, errcap, L"кончился бесплатный дневной лимит MyMemory");
+            else swprintf(err, errcap, L"MyMemory ответил ошибкой %d", st); }
+        else { html_unesc(tr); size_t L = wcslen(tr); if (n + L + 2 >= cap) { cap = (n + L + 2) * 2; acc = realloc(acc, cap * 2); }
+            if (n) acc[n++] = L' '; memcpy(acc + n, tr, L * 2); n += L; acc[n] = 0; }
+        free(tr); free(resp);
+    }
+    if (ok && n) *out = acc; else { free(acc); if (ok) { ok = 0; swprintf(err, errcap, L"MyMemory вернул пустой перевод"); } }
+    return ok;
+}
+
+static const char *SRC_ISO[] = { "ru", "en", "uz", "kk", "be", "ky", "tk", "tg" };
+int online_translate(int svc, const wchar_t *key, const wchar_t *model, const wchar_t *text, int from, int to, wchar_t **out, wchar_t *err, int errcap) {
     *out = NULL; err[0] = 0;
+    if (svc >= 0 && svc < TR_SERVICES_N && TR_SERVICES[svc].llm >= 2 && to >= 0 && to < TR_LANGS_N) {   /* бесплатные, без ключа */
+        const char *sl = from >= 0 && from < 8 ? SRC_ISO[from] : "auto", *tl = TR_LANGS[to].iso;
+        if (!strcmp(sl, tl)) { size_t L = wcslen(text); *out = malloc((L + 1) * 2); wcscpy(*out, text); return 1; }   /* язык и так нужный */
+        char *t = u8(text); int ok = 0;
+        if (TR_SERVICES[svc].llm == 2) {
+            char *em = key && *key ? u8(key) : NULL;
+            ok = mymemory_translate(t, !strcmp(sl, "auto") ? "Autodetect" : sl, tl, em, out, err, errcap); free(em);
+            if (!ok) { wchar_t e2[300]; ok = gtx_translate(t, sl, tl, out, e2, 300); if (!ok) swprintf(err + wcslen(err), errcap - (int)wcslen(err), L"; Google: %ls", e2); }
+        } else ok = gtx_translate(t, sl, tl, out, err, errcap);
+        free(t); return ok;
+    }
     if (svc < 0 || svc >= TR_SERVICES_N || to < 0 || to >= TR_LANGS_N) { swprintf(err, errcap, L"не выбран сервис или язык"); return 0; }
     if (!key || !*key) { swprintf(err, errcap, L"нужен ключ сервиса перевода"); return 0; }
     const TrLang *L = &TR_LANGS[to];
