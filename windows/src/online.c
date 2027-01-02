@@ -65,9 +65,15 @@ static int http_req(const wchar_t *verb, const wchar_t *url, const wchar_t *head
     u.lpszExtraInfo = extra; u.dwExtraInfoLength = 6144;
     if (!InternetCrackUrlW(url, 0, 0, &u)) return -1;
     wcscat(path, extra);
-    HINTERNET net = InternetOpenW(L"Diktovka/1.1", INTERNET_OPEN_TYPE_PRECONFIG, 0, 0, 0); if (!net) return -1;
-    DWORD to = 25000; InternetSetOptionW(net, INTERNET_OPTION_RECEIVE_TIMEOUT, &to, 4); InternetSetOptionW(net, INTERNET_OPTION_SEND_TIMEOUT, &to, 4);
-    to = 8000; InternetSetOptionW(net, INTERNET_OPTION_CONNECT_TIMEOUT, &to, 4);
+    /* одна сессия на всю программу: соединение с сервисом остаётся открытым, и следующий запрос не тратит время на новое TLS-рукопожатие */
+    static HINTERNET gNet; static volatile LONG gInit;
+    if (!gNet) { if (!InterlockedExchange(&gInit, 1)) {
+            HINTERNET n = InternetOpenW(L"Diktovka/1.1", INTERNET_OPEN_TYPE_PRECONFIG, 0, 0, 0);
+            if (n) { DWORD to = 25000; InternetSetOptionW(n, INTERNET_OPTION_RECEIVE_TIMEOUT, &to, 4); InternetSetOptionW(n, INTERNET_OPTION_SEND_TIMEOUT, &to, 4);
+                to = 8000; InternetSetOptionW(n, INTERNET_OPTION_CONNECT_TIMEOUT, &to, 4); }
+            gNet = n; if (!n) gInit = 0;
+        } else for (int i = 0; i < 200 && !gNet; i++) Sleep(10); }
+    HINTERNET net = gNet; if (!net) return -1;
     HINTERNET con = InternetConnectW(net, host, u.nPort, 0, 0, INTERNET_SERVICE_HTTP, 0, 0); int status = -1;
     if (con) {
         DWORD fl = INTERNET_FLAG_NO_CACHE_WRITE | INTERNET_FLAG_RELOAD | INTERNET_FLAG_NO_COOKIES | INTERNET_FLAG_NO_UI | (u.nScheme == INTERNET_SCHEME_HTTPS ? INTERNET_FLAG_SECURE : 0);
@@ -80,7 +86,7 @@ static int http_req(const wchar_t *verb, const wchar_t *url, const wchar_t *head
         }
         if (rq) InternetCloseHandle(rq); InternetCloseHandle(con);
     }
-    InternetCloseHandle(net); return status;
+    return status;
 }
 
 static int http_post(const wchar_t *url, const wchar_t *headers, const void *body, DWORD len, char **resp) { return http_req(L"POST", url, headers, body, len, resp); }
@@ -292,6 +298,18 @@ static int mymemory_translate(const char *t, const char *sl, const char *tl, con
 }
 
 static const char *SRC_ISO[] = { "ru", "en", "uz", "kk", "be", "ky", "tk", "tg" };
+/* заранее открыть соединение с сервисом (пока человек говорит), чтобы первый перевод пришёл быстрее */
+static DWORD WINAPI warm_thread(void *u) {
+    int svc = (int)(INT_PTR)u; const wchar_t *h[] = { L"https://api-free.deepl.com/", L"https://translation.googleapis.com/", L"https://api.openai.com/",
+        L"https://generativelanguage.googleapis.com/", L"https://api.anthropic.com/", L"https://api.mymemory.translated.net/", L"https://translate.googleapis.com/" };
+    char *r = NULL; if (svc >= 0 && svc < 7) http_req(L"HEAD", h[svc], NULL, NULL, 0, &r); free(r);
+    if (svc == 5) { r = NULL; http_req(L"HEAD", h[6], NULL, NULL, 0, &r); free(r); }   /* и запасной Google */
+    return 0;
+}
+void online_warm(int svc) {
+    static DWORD last[8]; if (svc < 0 || svc >= 7 || GetTickCount() - last[svc] < 20000) return; last[svc] = GetTickCount();
+    HANDLE t = CreateThread(0, 0, warm_thread, (void *)(INT_PTR)svc, 0, 0); if (t) CloseHandle(t);
+}
 int online_translate(int svc, const wchar_t *key, const wchar_t *model, const wchar_t *text, int from, int to, wchar_t **out, wchar_t *err, int errcap) {
     *out = NULL; err[0] = 0;
     if (svc >= 0 && svc < TR_SERVICES_N && TR_SERVICES[svc].llm >= 2 && to >= 0 && to < TR_LANGS_N) {   /* бесплатные, без ключа */

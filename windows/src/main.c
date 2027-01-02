@@ -34,8 +34,8 @@
 #define WM_TESTED  (WM_APP+9)
 #define WM_QUITAPP (WM_APP+20)
 enum { ST_IDLE, ST_LOAD, ST_LISTEN, ST_ERROR };
-enum { HK_MAIN = 1, HK_FIX = 2 };
-enum { TM_TYPE = 1, TM_HOLD, TM_ANIM, TM_TIP, TM_IDLE, TM_ECO, TM_WAV = 99 };
+enum { HK_MAIN = 1, HK_FIX = 2, HK_TR = 3, HK_TRSEL = 4 };
+enum { TM_TYPE = 1, TM_HOLD, TM_ANIM, TM_TIP, TM_IDLE, TM_ECO, TM_SEL, TM_SEL2, TM_SELRST, TM_WAV = 99 };
 
 /* ---------- настройки ---------- */
 typedef struct {
@@ -46,7 +46,8 @@ typedef struct {
 static Cfg cfg;
 static wchar_t keys[8][300], region[64], srvUrl[512], models[8][96];
 /* перевод фраз (тестовый режим): включён, куда, чем, ключи и модели по сервисам */
-static int trOn, trTo, trSvc; static wchar_t trKeys[8][300], trModels[8][96];
+static int trOn, trTo, trSvc, trHotMod, trHotVk, trSelMod, trSelVk; static volatile LONG trSession;   /* trSession: эту диктовку начали сочетанием для перевода */
+static int holdVk; static wchar_t trKeys[8][300], trModels[8][96];
 static const int STOPS[] = { 3, 5, 10, 0 };
 static const int UNLOADS[] = { 5, 10, 30, 0 };
 static const wchar_t *LANGS[] = { L"Русский", L"English", L"O‘zbekcha", L"Қазақша", L"Беларуская", L"Кыргызча", L"Türkmençe", L"Тоҷикӣ" };
@@ -80,6 +81,8 @@ static void cfg_load(void) {
         swprintf(k, 16, L"modelName%d", e); ini_gets(k, models[e], 96); }
     ini_gets(L"region", region, 64); ini_gets(L"server", srvUrl, 512);
     trOn = ini_get(L"trOn", 0); trTo = ini_get(L"trTo", 0); trSvc = ini_get(L"trSvc", 5);
+    trHotMod = ini_get(L"trHotMod", MOD_CONTROL | MOD_ALT); trHotVk = ini_get(L"trHotVk", VK_OEM_3);   /* по умолчанию Ctrl + Alt + Ё */
+    trSelMod = ini_get(L"trSelMod", MOD_CONTROL | MOD_ALT); trSelVk = ini_get(L"trSelVk", 'T');       /* перевести выделенное: Ctrl + Alt + T */
     if (trTo < 0 || trTo >= TR_LANGS_N) trTo = 0; if (trSvc < 0 || trSvc >= TR_SERVICES_N) trSvc = 0;
     for (int e = 0; e < TR_SERVICES_N; e++) { wchar_t k[16], h[1200]; swprintf(k, 16, L"trKey%d", e); ini_gets(k, h, 1200); key_decrypt(h, trKeys[e], 300);
         swprintf(k, 16, L"trModel%d", e); ini_gets(k, trModels[e], 96); }
@@ -97,7 +100,7 @@ static void keys_save(void) {
     for (int e = 1; e < ONLINE_N; e++) { wchar_t k[16], h[1200]; swprintf(k, 16, L"key%d", e); key_encrypt(keys[e], h, 1200); ini_sets(k, h);
         swprintf(k, 16, L"modelName%d", e); ini_sets(k, models[e]); }
     ini_sets(L"region", region); ini_sets(L"server", srvUrl);
-    ini_set(L"trOn", trOn); ini_set(L"trTo", trTo); ini_set(L"trSvc", trSvc);
+    ini_set(L"trOn", trOn); ini_set(L"trTo", trTo); ini_set(L"trSvc", trSvc); ini_set(L"trHotMod", trHotMod); ini_set(L"trHotVk", trHotVk); ini_set(L"trSelMod", trSelMod); ini_set(L"trSelVk", trSelVk);
     for (int e = 0; e < TR_SERVICES_N; e++) { wchar_t k[16], h[1200]; swprintf(k, 16, L"trKey%d", e); key_encrypt(trKeys[e], h, 1200); ini_sets(k, h);
         swprintf(k, 16, L"trModel%d", e); ini_sets(k, trModels[e]); }
 }
@@ -646,7 +649,8 @@ static void start_listen(void) {
     InterlockedIncrement(&session); errShown = 0;
     eco(0); KillTimer(hMain, TM_ECO);
     wantListen = 1; SetEvent(evWake); set_state(engineBusy ? ST_LISTEN : ST_LOAD); beep(1);
-    tip(L"Говори…", 0);
+    if (cfg.testModels && (trOn || trSession)) { online_warm(trSvc); wchar_t t[120]; swprintf(t, 120, L"Говори — переведу: %ls", TR_LANGS[trTo].name); tip(t, 0); }
+    else tip(L"Говори…", 0);
 }
 static void stop_listen(void) { if (!wantListen) return; wantListen = 0; SetEvent(evWake); beep(0); }
 static void toggle(void) { if (wantListen) stop_listen(); else start_listen(); }
@@ -682,6 +686,61 @@ static DWORD WINAPI tr_worker(void *u) {
     }
     return 0;
 }
+/* ---------- перевод выделенного текста: копируем, переводим, вставляем перевод на место ---------- */
+#define WM_SELDONE (WM_APP + 42)
+static void show_settings(int page);
+static int selBusy; static DWORD selTick, selSeq; static HWND selFg; static wchar_t *selOld;
+static DWORD WINAPI sel_thread(void *u) {
+    wchar_t *text = u, *res = NULL, err[400]; DWORD t0 = GetTickCount();
+    int ok = online_translate(trSvc, trKeys[trSvc], trModels[trSvc], text, -1, trTo, &res, err, 400);
+    logf_("перевод выделенного %lu ms ok=%d", GetTickCount() - t0, ok);
+    if (!ok) { res = malloc(500 * 2); swprintf(res, 500, L"Не перевёл (%ls): %ls", TR_SERVICES[trSvc].name, err); }
+    free(text); PostMessageW(hMain, WM_SELDONE, ok, (LPARAM)res); return 0;
+}
+static void keys_send(WORD mod, WORD vk) {
+    INPUT k[4] = {0}; for (int i = 0; i < 4; i++) k[i].type = INPUT_KEYBOARD;
+    k[0].ki.wVk = mod; k[1].ki.wVk = vk; k[2].ki.wVk = vk; k[2].ki.dwFlags = KEYEVENTF_KEYUP; k[3].ki.wVk = mod; k[3].ki.dwFlags = KEYEVENTF_KEYUP;
+    SendInput(4, k, sizeof(INPUT));
+}
+static wchar_t *clip_get(void) {
+    wchar_t *r = NULL; if (!OpenClipboard(hMain)) return NULL;
+    HANDLE h = GetClipboardData(CF_UNICODETEXT); if (h) { const wchar_t *p = GlobalLock(h); if (p) { r = _wcsdup(p); GlobalUnlock(h); } }
+    CloseClipboard(); return r;
+}
+static void sel_start(void) {
+    if (selBusy) return;
+    if (TR_SERVICES[trSvc].llm < 2 && !trKeys[trSvc][0]) { tip(L"Для перевода выбери сервис в настройках (вкладка «Перевод»)", 3000); show_settings(4); return; }
+    selBusy = 1; selFg = GetForegroundWindow(); selTick = GetTickCount(); SetTimer(hMain, TM_SEL, 25, 0);   // ждём, пока отпустят Ctrl/Alt
+}
+static void sel_timer(int id) {
+    if (id == TM_SEL) {
+        int held = 0; int keys[] = { VK_CONTROL, VK_MENU, VK_SHIFT, VK_LWIN, VK_RWIN, trSelVk };
+        for (int i = 0; i < 6; i++) if (GetAsyncKeyState(keys[i]) & 0x8000) held = 1;
+        if (held && GetTickCount() - selTick < 2000) return;
+        KillTimer(hMain, TM_SEL); free(selOld); selOld = clip_get(); selSeq = GetClipboardSequenceNumber();
+        keys_send(VK_CONTROL, 'C'); selTick = GetTickCount(); SetTimer(hMain, TM_SEL2, 25, 0);
+    } else if (id == TM_SEL2) {
+        if (GetClipboardSequenceNumber() == selSeq) {
+            if (GetTickCount() - selTick < 800) return;
+            KillTimer(hMain, TM_SEL2); selBusy = 0; tip(L"Выдели текст, который перевести, и нажми сочетание ещё раз", 2500); return; }
+        KillTimer(hMain, TM_SEL2);
+        wchar_t *t = clip_get(); int empty = 1; if (t) for (wchar_t *q = t; *q; q++) if (!iswspace(*q)) { empty = 0; break; }
+        if (empty) { free(t); if (selOld) clip_set(selOld); selBusy = 0; tip(L"Выдели текст, который перевести, и нажми сочетание ещё раз", 2500); return; }
+        if (wcslen(t) > 5000) t[5000] = 0;
+        wchar_t m[120]; swprintf(m, 120, L"Перевожу на %ls…", TR_LANGS[trTo].name); tip(m, 0);
+        HANDLE th = CreateThread(0, 0, sel_thread, t, 0, 0); if (th) CloseHandle(th); else { free(t); selBusy = 0; }
+    } else if (id == TM_SELRST) {
+        KillTimer(hMain, TM_SELRST); if (selOld) clip_set(selOld); free(selOld); selOld = NULL; selBusy = 0;
+    }
+}
+static void sel_done(int ok, wchar_t *res) {
+    if (!ok) { tip(res, 4000); free(res); if (selOld) clip_set(selOld); free(selOld); selOld = NULL; selBusy = 0; return; }
+    if (GetForegroundWindow() != selFg) {   // пользователь ушёл в другое окно — вставлять туда нельзя, оставим перевод в буфере
+        clip_set(res); free(res); free(selOld); selOld = NULL; selBusy = 0; tip(L"Перевод скопирован — вставь его через Ctrl + V", 3000); return; }
+    clip_set(res); free(res); keys_send(VK_CONTROL, 'V');
+    SetTimer(hMain, TM_SELRST, 500, 0); tip(L"Перевёл", 1200);   // буфер обмена вернём, когда программа вставит текст
+}
+
 static void on_final(wchar_t *raw, int rich) {
     static wchar_t out[8192]; int cmd;
     if (dbg) { char u[4096]; WideCharToMultiByte(CP_UTF8, 0, raw, -1, u, 4096, 0, 0); logf_("final(%d): %s", rich, u); }
@@ -696,7 +755,7 @@ static void on_final(wchar_t *raw, int rich) {
     else if (cmd == CMD_UNDO) { if (fg != lastTarget || !lastLen) { tip(L"Нечего отменять", 1500); return; }
         n = lastLen; for (int i = 0; i < n; i++) out[i] = K_BACK; tip(L"Стёр последнюю фразу", 1500); lastLen = 0; tst.needSpace = lastTyped[0] == L' '; }
     if (!n) return;
-    if (!cmd && cfg.testModels && trOn) { tr_add(out, n, fg); return; }   // перевод: напечатаем, когда придёт ответ сервиса
+    if (!cmd && cfg.testModels && (trOn || trSession)) { tr_add(out, n, fg); return; }   // перевод: напечатаем, когда придёт ответ сервиса
     type_out(fg, out, n, cmd);
 }
 static void type_out(HWND fg, wchar_t *out, int n, int cmd) {
@@ -764,7 +823,13 @@ static void menu(HWND owner) {
     AppendMenuW(m, MF_SEPARATOR, 0, 0);
     swprintf(a, 128, L"Распознавание: %ls", cfg.engine ? ONLINE[cfg.engine].name : L"на компьютере"); AppendMenuW(m, 0, 7, a);
     { int b = -1; for (int t = 3; t > 0 && b < 0; t--) b = model_find(cfg.lang, t); if (!cfg.engine && b >= 0 && cfg.q[cfg.lang] < MODELS[b].tier) AppendMenuW(m, 0, 7, L"Распознавать лучше…"); }
-    if (cfg.testModels) { swprintf(a, 128, L"Переводить на: %ls (тест)", TR_LANGS[trTo].name); AppendMenuW(m, trOn ? MF_CHECKED : 0, 8, a); }
+    if (cfg.testModels) {
+        HMENU sm = CreatePopupMenu(); wchar_t tk[64], sk[64]; hk_name(trHotMod, trHotVk, tk, 64); hk_name(trSelMod, trSelVk, sk, 64);
+        swprintf(a, 128, L"Диктовка с переводом\t%ls", tk); AppendMenuW(sm, 0, 9, a);
+        swprintf(a, 128, L"Перевести выделенный текст\t%ls", sk); AppendMenuW(sm, 0, 10, a);
+        AppendMenuW(sm, trOn ? MF_CHECKED : 0, 8, L"Переводить всегда"); AppendMenuW(sm, MF_SEPARATOR, 0, 0);
+        for (int i = 0; i < TR_LANGS_N; i++) AppendMenuW(sm, i == trTo ? MF_CHECKED : 0, 300 + i, TR_LANGS[i].name);
+        swprintf(a, 128, L"Перевод на %ls (тест)", TR_LANGS[trTo].name); AppendMenuW(m, MF_POPUP, (UINT_PTR)sm, a); }
     AppendMenuW(m, 0, 3, L"Словарь и обучение…"); AppendMenuW(m, 0, 4, L"Настройки…");
     AppendMenuW(m, cfg.button ? MF_CHECKED : 0, 5, L"Кнопка микрофона на экране");
     AppendMenuW(m, MF_SEPARATOR, 0, 0); AppendMenuW(m, 0, 6, L"Выход");
@@ -774,6 +839,10 @@ static void menu(HWND owner) {
     if (c == 1) toggle(); else if (c == 2) show_fix(); else if (c == 3) show_dict(); else if (c == 4) show_settings(0); else if (c == 7) show_settings(1);
     else if (c == 8) { trOn = !trOn; keys_save(); if (hSet) CheckDlgButton(hSet, 230 /* ID_TRON */, trOn ? BST_CHECKED : BST_UNCHECKED);
         if (trOn && !trKeys[trSvc][0] && TR_SERVICES[trSvc].llm < 2) show_settings(4); else tip(trOn ? L"Перевод включён" : L"Перевод выключен", 1200); }
+    else if (c == 9) { if (!wantListen) { InterlockedExchange(&trSession, 1); holdVk = 0; start_listen(); } else stop_listen(); }
+    else if (c == 10) tip(L"Выдели текст в любом окне и нажми сочетание — перевод встанет на место выделенного", 3500);
+    else if (c >= 300 && c < 300 + TR_LANGS_N) { trTo = c - 300; keys_save(); if (hSet) SendDlgItemMessageW(hSet, 231 /* ID_TRTO */, CB_SETCURSEL, trTo, 0);
+        wchar_t t[80]; swprintf(t, 80, L"Перевод на: %ls", TR_LANGS[trTo].name); tip(t, 1200); }
     else if (c == 5) { cfg.button = !cfg.button; cfg_save(); btn_show(); if (hSet) CheckDlgButton(hSet, 110, cfg.button); }
     else if (c == 6) DestroyWindow(hMain);
 }
@@ -802,9 +871,11 @@ static void btn_place(void) {
 }
 
 /* ---------- горячие клавиши ---------- */
-static int hk_main_ok = 1, hk_fix_ok = 1;
+static int hk_main_ok = 1, hk_fix_ok = 1, hk_tr_ok = 1, hk_sel_ok = 1;
 static void hotkeys_register(void) {
-    UnregisterHotKey(hMain, HK_MAIN); UnregisterHotKey(hMain, HK_FIX);
+    UnregisterHotKey(hMain, HK_MAIN); UnregisterHotKey(hMain, HK_FIX); UnregisterHotKey(hMain, HK_TR); UnregisterHotKey(hMain, HK_TRSEL);
+    hk_sel_ok = cfg.testModels && trSelVk ? RegisterHotKey(hMain, HK_TRSEL, trSelMod | MOD_NOREPEAT, trSelVk) : 1;
+    hk_tr_ok = cfg.testModels && trHotVk ? RegisterHotKey(hMain, HK_TR, trHotMod | MOD_NOREPEAT, trHotVk) : 1;
     hk_main_ok = cfg.hotVk ? RegisterHotKey(hMain, HK_MAIN, cfg.hotMod | MOD_NOREPEAT, cfg.hotVk) : 0;
     hk_fix_ok = cfg.fixVk ? RegisterHotKey(hMain, HK_FIX, cfg.fixMod | MOD_NOREPEAT, cfg.fixVk) : 1;
 }
@@ -953,7 +1024,7 @@ enum { ID_TAB = 100, ID_HK, ID_FIXHK, ID_HKERR, ID_MODE, ID_STOP, ID_MIC, ID_AUT
        ID_LANG = 120, ID_ENG, ID_QUAL, ID_MSTAT, ID_DL, ID_KEY, ID_KEYL, ID_EXTRA, ID_EXTRAL, ID_MODEL, ID_MODELL, ID_TEST, ID_HELP, ID_PRIV, ID_QUALL,
        ID_CAP = 140, ID_DIG, ID_SPC, ID_VCMD, ID_EPUN, ID_DICT, ID_CMDS,
        ID_DLFILE = 150, ID_DLLINK, ID_GH = 170, ID_TG, ID_UNL = 160, ID_FOLDER, ID_RESET, ID_UNINST, ID_ABOUT, ID_MDIR, ID_MDIRL, ID_TESTM, ID_TEXT = 201, ID_LEARN,
-       ID_TRON = 230, ID_TRTO, ID_TRSVC, ID_TRKEY, ID_TRKEYL, ID_TRMODEL, ID_TRMODELL, ID_TRTEST, ID_TRSTAT, ID_TRNOTE };
+       ID_TRON = 230, ID_TRTO, ID_TRSVC, ID_TRKEY, ID_TRKEYL, ID_TRMODEL, ID_TRMODELL, ID_TRTEST, ID_TRSTAT, ID_TRNOTE, ID_TRHK, ID_TRHKERR, ID_TRSELHK };
 typedef struct { HWND h; int page, cond; } Ctl;
 static Ctl ctls[120]; static int nctl, curPage, testing;
 enum { C_ALL, C_OFF, C_ON, C_KEY, C_EXTRA, C_MODEL };
@@ -1151,6 +1222,18 @@ static void hk_changed(int id) {
     else { int om = cfg.fixMod, ov = cfg.fixVk; cfg.fixMod = mod; cfg.fixVk = vk; hotkeys_register(); if (!hk_fix_ok) { cfg.fixMod = om; cfg.fixVk = ov; hotkeys_register(); hk_fix_ok = 0; } }
     cfg_save(); tray_update(); hk_error(); if (hk_main_ok && hk_fix_ok) SetDlgItemTextW(hSet, ID_HKERR, L"Готово, новое сочетание работает.");
 }
+static void tr_hk_changed(int id) {
+    int mod, vk; hk_from_ctl(GetDlgItem(hSet, id), &mod, &vk); const wchar_t *msg; int sel = id == ID_TRSELHK;
+    int *pm = sel ? &trSelMod : &trHotMod, *pv = sel ? &trSelVk : &trHotVk, om2 = sel ? trHotMod : trSelMod, ov2 = sel ? trHotVk : trSelVk;
+    if (vk && hk_bare_bad(mod, vk)) msg = L"Добавь Ctrl или Alt: одна буква без них помешает печатать.";
+    else if (vk && mod == cfg.hotMod && vk == cfg.hotVk) msg = L"Это сочетание уже для обычной диктовки. Выбери другое.";
+    else if (vk && mod == cfg.fixMod && vk == cfg.fixVk) msg = L"Это сочетание уже для исправления фразы. Выбери другое.";
+    else if (vk && mod == om2 && vk == ov2) msg = L"Это сочетание уже занято другим переводом. Выбери другое.";
+    else { int om = *pm, ov = *pv; *pm = mod; *pv = vk; hotkeys_register();
+        if (!(sel ? hk_sel_ok : hk_tr_ok)) { *pm = om; *pv = ov; hotkeys_register(); msg = L"Это сочетание занято другой программой. Нажми другое."; }
+        else { keys_save(); msg = vk ? L"Готово, сочетание работает." : L"Сочетание выключено."; } }
+    SetDlgItemTextW(hSet, ID_TRHKERR, msg);
+}
 static void uninstall_run(void) {
     wchar_t e[MAX_PATH]; GetModuleFileNameW(0, e, MAX_PATH); ShellExecuteW(0, 0, e, L"--uninstall", dirExe, SW_SHOWNORMAL);
 }
@@ -1210,21 +1293,21 @@ static LRESULT CALLBACK set_proc(HWND w, UINT m, WPARAM wp, LPARAM lp) {
         ctl(w, 2, 0, L"BUTTON", L"Словарь и обучение…", WS_TABSTOP, 24, y, 200, 32, ID_DICT);
         /* Перевод (тест) */
         y = 50;
-        check(w, 4, L"Переводить то, что говорю (тест)", y, ID_TRON, trOn); y += 36;
-        label(w, 4, 0, L"Переводить на", 24, y + 3, 200, 20, -1); combo(w, 4, 0, 230, y, 280, ID_TRTO); y += 36;
-        label(w, 4, 0, L"Сервис перевода", 24, y + 3, 200, 20, -1); combo(w, 4, 0, 230, y, 280, ID_TRSVC); y += 36;
-        label(w, 4, 0, L"Ключ API", 24, y + 3, 200, 20, ID_TRKEYL); ctl(w, 4, 0, L"EDIT", L"", WS_BORDER | ES_AUTOHSCROLL | ES_PASSWORD | WS_TABSTOP, 230, y, 280, 26, ID_TRKEY); y += 36;
-        label(w, 4, 0, L"Модель", 24, y + 3, 200, 20, ID_TRMODELL); ctl(w, 4, 0, L"EDIT", L"", WS_BORDER | ES_AUTOHSCROLL | WS_TABSTOP, 230, y, 280, 26, ID_TRMODEL); y += 40;
-        ctl(w, 4, 0, L"BUTTON", L"Проверить", WS_TABSTOP, 24, y, 140, 30, ID_TRTEST); y += 40;
-        label(w, 4, 0, L"", 24, y, 470, 40, ID_TRSTAT); y += 44;
-        label(w, 4, 0, L"Фраза распознаётся как обычно, уходит в сервис и печатается уже переведённой. Нужен интернет. "
-            L"Голосовые команды работают как обычно.\n\n"
-            L"Без ключа: MyMemory — около 5000 знаков в день (с почтой — 50 000), потом сам переходит на Google. "
-            L"Google без ключа — не официальный сервис, его могут ограничить. "
-            L"Ключи платных сервисов хранятся зашифрованными на этом компьютере.", 24, y, 470, 150, ID_TRNOTE);
+        label(w, 4, 0, L"Диктовка с переводом", 24, y + 3, 200, 20, -1); ctl(w, 4, 0, HOTKEY_CLASSW, L"", WS_BORDER | WS_TABSTOP, 230, y, 280, 26, ID_TRHK); y += 30;
+        label(w, 4, 0, L"Перевести выделенное", 24, y + 3, 200, 20, -1); ctl(w, 4, 0, HOTKEY_CLASSW, L"", WS_BORDER | WS_TABSTOP, 230, y, 280, 26, ID_TRSELHK); y += 30;
+        label(w, 4, 0, L"Обычное сочетание печатает как есть, первое — сразу переводит речь, второе — выделенный текст.", 24, y, 486, 34, ID_TRHKERR); y += 38;
+        check(w, 4, L"Переводить всегда, и обычным сочетанием тоже", y, ID_TRON, trOn); y += 32;
+        label(w, 4, 0, L"Переводить на", 24, y + 3, 200, 20, -1); combo(w, 4, 0, 230, y, 280, ID_TRTO); y += 32;
+        label(w, 4, 0, L"Сервис перевода", 24, y + 3, 200, 20, -1); combo(w, 4, 0, 230, y, 280, ID_TRSVC); y += 32;
+        label(w, 4, 0, L"Ключ API", 24, y + 3, 200, 20, ID_TRKEYL); ctl(w, 4, 0, L"EDIT", L"", WS_BORDER | ES_AUTOHSCROLL | ES_PASSWORD | WS_TABSTOP, 230, y, 280, 26, ID_TRKEY); y += 32;
+        label(w, 4, 0, L"Модель", 24, y + 3, 200, 20, ID_TRMODELL); ctl(w, 4, 0, L"EDIT", L"", WS_BORDER | ES_AUTOHSCROLL | WS_TABSTOP, 230, y, 280, 26, ID_TRMODEL); y += 34;
+        ctl(w, 4, 0, L"BUTTON", L"Проверить", WS_TABSTOP, 24, y, 140, 30, ID_TRTEST); y += 34;
+        label(w, 4, 0, L"", 24, y, 470, 36, ID_TRSTAT); y += 36;
+        label(w, 4, 0, L"Без ключа: MyMemory — около 5000 знаков в день (с почтой — 50 000), дальше сам переходит на Google. "
+            L"Google без ключа — не официальный сервис, его могут ограничить. Нужен интернет; ключи платных сервисов хранятся зашифрованными.", 24, y, 470, 80, ID_TRNOTE);
         for (int i = 0; i < TR_LANGS_N; i++) cb_add(w, ID_TRTO, TR_LANGS[i].name);
         for (int i = 0; i < TR_SERVICES_N; i++) { cb_add(w, ID_TRSVC, TR_SERVICES[TR_ORDER[i]].name); SendDlgItemMessageW(w, ID_TRSVC, CB_SETITEMDATA, i, TR_ORDER[i]); if (TR_ORDER[i] == trSvc) SendDlgItemMessageW(w, ID_TRSVC, CB_SETCURSEL, i, 0); }
-        SendDlgItemMessageW(w, ID_TRTO, CB_SETCURSEL, trTo, 0); tr_fields();
+        SendDlgItemMessageW(w, ID_TRTO, CB_SETCURSEL, trTo, 0); tr_fields(); hk_to_ctl(GetDlgItem(w, ID_TRHK), trHotMod, trHotVk); hk_to_ctl(GetDlgItem(w, ID_TRSELHK), trSelMod, trSelVk);
         /* О программе */
         y = 50;
         { HWND lg = ctl(w, 3, 0, L"STATIC", 0, SS_ICON | SS_CENTERIMAGE, 24, y, 56, 56, -1);
@@ -1262,12 +1345,14 @@ static LRESULT CALLBACK set_proc(HWND w, UINT m, WPARAM wp, LPARAM lp) {
     case WM_NOTIFY: if (((NMHDR *)lp)->idFrom == ID_TAB && ((NMHDR *)lp)->code == TCN_SELCHANGE) { curPage = TabCtrl_GetCurSel(GetDlgItem(w, ID_TAB)); set_vis(); model_status(); } return 0;
     case WM_CTLCOLORSTATIC: {
         int id = GetDlgCtrlID((HWND)lp); HDC dc = (HDC)wp; SetBkMode(dc, TRANSPARENT);
+        if (id == ID_TRHKERR) { wchar_t t[8]; GetWindowTextW((HWND)lp, t, 8); SetTextColor(dc, !wcsncmp(t, L"Гото", 4) ? RGB(30, 130, 60) : !wcsncmp(t, L"Обыч", 4) || !wcsncmp(t, L"Соче", 4) ? GetSysColor(COLOR_GRAYTEXT) : RGB(200, 40, 40)); }
         if (id == ID_HKERR) { wchar_t t[8]; GetWindowTextW((HWND)lp, t, 8); SetTextColor(dc, !wcsncmp(t, L"Гото", 4) ? RGB(30, 130, 60) : !wcsncmp(t, L"Нажм", 4) ? GetSysColor(COLOR_GRAYTEXT) : RGB(200, 40, 40)); }
         if (id == ID_PRIV || id == ID_CMDS) SetTextColor(dc, GetSysColor(COLOR_GRAYTEXT));
         return (LRESULT)GetSysColorBrush(COLOR_WINDOW); }
     case WM_COMMAND: {
         int id = LOWORD(wp), code = HIWORD(wp);
         if ((id == ID_HK || id == ID_FIXHK) && code == EN_CHANGE) { hk_changed(id); return 0; }
+        if ((id == ID_TRHK || id == ID_TRSELHK) && code == EN_CHANGE) { tr_hk_changed(id); return 0; }
         if ((id == ID_KEY || id == ID_EXTRA || id == ID_MODEL) && code == EN_KILLFOCUS) { read_online_fields(); return 0; }
         if ((id == ID_TRKEY || id == ID_TRMODEL) && code == EN_KILLFOCUS) { tr_read(); return 0; }
         if ((id == ID_TRTO || id == ID_TRSVC) && code == CBN_SELCHANGE) { tr_read(); int v = (int)SendDlgItemMessageW(w, id, CB_GETCURSEL, 0, 0);
@@ -1290,7 +1375,7 @@ static LRESULT CALLBACK set_proc(HWND w, UINT m, WPARAM wp, LPARAM lp) {
             if (id == ID_SPC) cfg.spaceBefore = IsDlgButtonChecked(w, id); if (id == ID_VCMD) cfg.voiceCmds = IsDlgButtonChecked(w, id);
             if (id == ID_EPUN) cfg.enginePunct = IsDlgButtonChecked(w, id);
             if (id == ID_TESTM) { cfg.testModels = IsDlgButtonChecked(w, id); if (!cfg.testModels) for (int i = 0; i < NLANG; i++) if (cfg.q[i] == TIER_TEST) cfg.q[i] = 0;
-                cfg_save(); qual_fill(); model_status(); tr_tab(GetDlgItem(w, ID_TAB)); set_vis(); tray_update(); }
+                cfg_save(); hotkeys_register(); qual_fill(); model_status(); tr_tab(GetDlgItem(w, ID_TAB)); set_vis(); tray_update(); }
             if (id == ID_DICT) show_dict();
             if (id == ID_DL && cfg.engine) { if (!testing) { read_online_fields(); testing = 1; SetDlgItemTextW(w, ID_MSTAT, L"Проверяю…"); CloseHandle(CreateThread(0, 0, test_thread, 0, 0, 0)); } return 0; }
             if (id == ID_DL) { if (dlRun) dlCancel = 1; else { dl_start(cur_model()); SetDlgItemTextW(w, ID_DL, L"Отменить"); SetDlgItemTextW(w, ID_MSTAT, L"Подключаюсь…"); set_vis(); } }
@@ -1417,12 +1502,17 @@ static LRESULT CALLBACK main_proc(HWND w, UINT m, WPARAM wp, LPARAM lp) {
         if ((GetAsyncKeyState(VK_MENU) & 0x8000) && !(GetAsyncKeyState(VK_CONTROL) & 0x8000)) {
             INPUT k[2] = {0}; k[0].type = k[1].type = INPUT_KEYBOARD; k[0].ki.wVk = k[1].ki.wVk = 0xE8; k[1].ki.dwFlags = KEYEVENTF_KEYUP; SendInput(2, k, sizeof(INPUT)); }
         if (wp == HK_FIX) { show_fix(); return 0; }
+        if ((wp == HK_TR || wp == HK_TRSEL) && !cfg.testModels) return 0;
+        if (wp == HK_TRSEL) { sel_start(); return 0; }
+        if (!wantListen) InterlockedExchange(&trSession, wp == HK_TR);   /* чем начали — так и работает до конца диктовки */
+        holdVk = wp == HK_TR ? trHotVk : cfg.hotVk;
         if (cfg.hold) { if (!wantListen) { start_listen(); holdStart = GetTickCount(); SetTimer(w, TM_HOLD, 40, 0); } else stop_listen(); }
         else toggle();
         return 0;
     case WM_TIMER:
         if (wp == TM_TYPE) flush_queue();
-        if (wp == TM_HOLD && !(GetAsyncKeyState(cfg.hotVk) & 0x8000) && GetTickCount() - holdStart > 250) { KillTimer(w, TM_HOLD); stop_listen(); }
+        if (wp == TM_SEL || wp == TM_SEL2 || wp == TM_SELRST) { sel_timer((int)wp); return 0; }
+        if (wp == TM_HOLD && !(GetAsyncKeyState(holdVk ? holdVk : cfg.hotVk) & 0x8000) && GetTickCount() - holdStart > 250) { KillTimer(w, TM_HOLD); stop_listen(); }
         if (wp == TM_ANIM) { float t = state == ST_LISTEN ? level / 100.f : state == ST_LOAD ? .25f + .2f * sinf(GetTickCount() / 150.f) : 0;
             glow += (t - glow) * .35f; btn_draw(); if (state != ST_LISTEN && state != ST_LOAD && glow < .01f) { glow = 0; btn_draw(); KillTimer(w, TM_ANIM); } }
         if (wp == TM_TIP && tipUntil && GetTickCount() > tipUntil) { ShowWindow(hTip, SW_HIDE); KillTimer(w, TM_TIP); }
@@ -1433,6 +1523,7 @@ static LRESULT CALLBACK main_proc(HWND w, UINT m, WPARAM wp, LPARAM lp) {
     case WM_LEVEL: level = (int)wp; return 0;
     case WM_PARTIAL: { wchar_t *t = (wchar_t *)lp; if (wantListen) tip(t, 0); free(t); return 0; }
     case WM_FINAL: { wchar_t *t = (wchar_t *)lp; on_final(t, (int)wp); free(t); return 0; }
+    case WM_SELDONE: sel_done((int)wp, (wchar_t *)lp); return 0;
     case WM_TRDONE: { wchar_t *t = (wchar_t *)lp; int n = (int)wcslen(t); if (n) type_out((HWND)wp, t, n, 0); free(t);
         if (!InterlockedDecrement(&pending)) PostMessageW(w, WM_STATE, ST_IDLE, 1); return 0; }
     case WM_ONERR: { wchar_t *t = (wchar_t *)lp, s[600]; if (wp == 2) wcsncpy(s, t, 599), s[599] = 0; else if (wp) swprintf(s, 600, L"%ls. Пишу быстрой моделью.", t); else swprintf(s, 600, L"%ls: %ls. Пишу офлайн.", ONLINE[cfg.engine].name, t); tip(s, 6000); free(t); return 0; }
